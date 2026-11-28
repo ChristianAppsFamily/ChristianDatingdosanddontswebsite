@@ -60,13 +60,15 @@ function WordCard({ word, saved, onSave, onOpen }) {
   );
 }
 
-function PromptCard({ stage, onJournal }) {
+function PromptCard({ stage, isPro, onJournal, onSubscribe }) {
   const s = STAGES[stage];
   return (
     <section className="prompt-card" data-s={stage}>
       <span className="lbl"><Icon name={s.icon} />Weekly prompt · {s.label}</span>
       <h3>{WEEKLY_PROMPTS[stage].question}</h3>
-      <button className="btn btn-ink btn-sm" onClick={onJournal}><Icon name="pen-line" />Answer in your journal</button>
+      {isPro
+        ? <button className="btn btn-ink btn-sm" onClick={onJournal}><Icon name="pen-line" />Answer in your journal</button>
+        : <button className="btn btn-ink btn-sm" onClick={() => onSubscribe('annual')}><Icon name="lock" />Unlock with Pro</button>}
     </section>
   );
 }
@@ -123,7 +125,7 @@ function TablePage({ user, isPro, posts, saved, onSave, h, onNav }) {
             </div>
           </section>
           <aside className="tbl-extras" aria-label="This week">
-            <PromptCard stage={user.stage} onJournal={() => onNav('journal')} />
+            <PromptCard stage={user.stage} isPro={isPro} onJournal={() => onNav('journal')} onSubscribe={h.subscribe} />
             <AppCard />
             {isPro && <div className="quiet"><b>Before you open the Table</b><p>Name one person to pray for, then pause.</p></div>}
             <p className="faith">“Not by might, nor by power, but by my Spirit.”<span>(Zechariah 4:6)</span></p>
@@ -134,7 +136,7 @@ function TablePage({ user, isPro, posts, saved, onSave, h, onNav }) {
   );
 }
 
-function WordPage({ user, saved, onSave, onNav }) {
+function WordPage({ user, isPro, saved, onSave, onNav, onSubscribe }) {
   const word = useDailyWord();
   const isSaved = saved.includes(word.reference);
   return (
@@ -153,13 +155,13 @@ function WordPage({ user, saved, onSave, onNav }) {
             <button className="ghost"><Icon name="share" />Share</button>
           </div>
         </article>
-        <div className="reader-next"><PromptCard stage={user.stage} onJournal={() => onNav('journal')} /></div>
+        <div className="reader-next"><PromptCard stage={user.stage} isPro={isPro} onJournal={() => onNav('journal')} onSubscribe={onSubscribe} /></div>
       </div>
     </main>
   );
 }
 
-function JournalPage({ user, entries, onSaveEntry, onNav }) {
+function JournalPage({ user, isPro, entries, onSaveEntry, onNav, onSubscribe }) {
   const [text, setText] = useState('');
   const s = STAGES[user.stage];
   const q = WEEKLY_PROMPTS[user.stage].question;
@@ -169,14 +171,23 @@ function JournalPage({ user, entries, onSaveEntry, onNav }) {
         <button className="back" onClick={() => onNav('table')}><Icon name="arrow-left" />The Table</button>
         <div className="prompt-card" data-s={user.stage} style={{ background: 'none', padding: 0 }}><span className="lbl"><Icon name={s.icon} />Weekly prompt · {s.label}</span></div>
         <h1 className="display">{q}</h1>
-        <div className="sheet">
-          <label htmlFor="j-text" className="sr-only">Your reflection</label>
-          <textarea id="j-text" value={text} onChange={e => setText(e.target.value)} placeholder="Start writing…" />
-          <div className="sheet-foot">
-            <span>{text.trim() ? text.trim().split(/\s+/).length + ' words' : todayStr()}</span>
-            <button className="btn btn-primary btn-sm" disabled={!text.trim()} onClick={() => { onSaveEntry({ q, text: text.trim(), date: todayStr() }); setText(''); }}>Save reflection</button>
+        {isPro ? (
+          <div className="sheet">
+            <label htmlFor="j-text" className="sr-only">Your reflection</label>
+            <textarea id="j-text" value={text} onChange={e => setText(e.target.value)} placeholder="Start writing…" />
+            <div className="sheet-foot">
+              <span>{text.trim() ? text.trim().split(/\s+/).length + ' words' : todayStr()}</span>
+              <button className="btn btn-primary btn-sm" disabled={!text.trim()} onClick={() => { onSaveEntry({ q, text: text.trim(), date: todayStr() }); setText(''); }}>Save reflection</button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <UpgradeCard
+            onSubscribe={onSubscribe}
+            trialUsed={!!user.subscription_status}
+            title="Write your reflections"
+            body="The weekly prompt and journal are part of Pro."
+          />
+        )}
         {entries.length > 0 && (
           <section className="entries" aria-label="Your reflections">
             <h2>Your reflections</h2>
@@ -188,7 +199,7 @@ function JournalPage({ user, entries, onSaveEntry, onNav }) {
   );
 }
 
-function LibraryPage({ saved, entries, onNav }) {
+function LibraryPage({ isPro, saved, entries, onNav, onSubscribe }) {
   const [tab, setTab] = useState('saved');
   const words = DAILY_WORDS.filter(w => saved.includes(w.reference));
   return (
@@ -204,7 +215,9 @@ function LibraryPage({ saved, entries, onNav }) {
         ) : <div className="empty lib-empty"><Icon name="bookmark" /><h3>Nothing saved yet.</h3><p>Tap Save on a Daily Word and it lands here.</p><button className="btn btn-line btn-sm" style={{ marginTop: 18 }} onClick={() => onNav('word')}>Today's reading</button></div>)}
         {tab === 'refl' && (entries.length ? (
           <div className="lib-list">{entries.map((e, i) => <article className="lib-item" key={i}><span className="type" style={{ color: 'var(--text-3)' }}>{e.date}</span><p style={{ fontSize: 16, lineHeight: 1.6 }}>{e.text}</p><p className="word-ref">{e.q}</p></article>)}</div>
-        ) : <div className="empty lib-empty"><Icon name="pen-line" /><h3>No reflections yet.</h3><p>When you write one, it lands here.</p><button className="btn btn-line btn-sm" style={{ marginTop: 18 }} onClick={() => onNav('journal')}>Answer this week's prompt</button></div>)}
+        ) : <div className="empty lib-empty"><Icon name="pen-line" /><h3>No reflections yet.</h3><p>{isPro ? 'When you write one, it lands here.' : 'Journaling is part of Pro. Your reflections will land here.'}</p>{isPro
+          ? <button className="btn btn-line btn-sm" style={{ marginTop: 18 }} onClick={() => onNav('journal')}>Answer this week's prompt</button>
+          : <button className="btn btn-line btn-sm" style={{ marginTop: 18 }} onClick={() => onSubscribe('annual')}><Icon name="lock" />Unlock with Pro</button>}</div>)}
       </div>
     </main>
   );

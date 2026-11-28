@@ -169,7 +169,7 @@ function Onboarding({ onComplete, onNav }) {
         <div className="wrap"><div className="onb-inner rise">
           <p className="mk-mark">One question</p>
           <h1 className="display">Where are you right now?</h1>
-          <p className="onb-lead">We'll match your Daily Word, weekly prompt, and Table to your stage. You can change this anytime.</p>
+          <p className="onb-lead">We'll match your Daily Word and Table to your stage. You can change this anytime.</p>
           {error && <p className="hint" role="alert" style={{ color: 'var(--error)', textAlign: 'center' }}>{error}</p>}
           <div className="stage-grid" role="radiogroup" aria-label="Your life stage" onKeyDown={onKey}>
             {STAGE_ORDER.map(id => {

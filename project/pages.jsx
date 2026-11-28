@@ -101,7 +101,6 @@ function DailyWordPage({ user, onNav }) {
     const day = Math.floor(Date.now() / 86400000);
     return DAILY_WORDS[day % DAILY_WORDS.length];
   });
-  const weekly = WEEKLY_PROMPTS.seeking;
 
   useEffect(() => {
     let active = true;
@@ -130,11 +129,6 @@ function DailyWordPage({ user, onNav }) {
             <p className="page-lead" style={{ marginBottom: 0 }}>{word.reflection}</p>
           </>
         )}
-        <div className="prompt-box">
-          <p className="page-kicker">This week's prompt</p>
-          <p style={{ margin: '0 0 10px', fontFamily: 'var(--font-display)', fontSize: 20, lineHeight: 1.35 }}>{weekly.question}</p>
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-3)' }}>Sign in to answer this in your journal</p>
-        </div>
         <div className="faith-card" style={{ marginTop: 48, textAlign: 'center' }}>
           <p className="page-kicker">Daily Word</p>
           <h2 className="page-title" style={{ fontSize: 28, marginBottom: 14 }}>Get your daily word every morning.</h2>
@@ -142,7 +136,7 @@ function DailyWordPage({ user, onNav }) {
             Join Christians in dating, engagement, and starting over. Free to join.
           </p>
           <button className="btn btn-primary" onClick={() => onNav('signup')}>Join the community</button>
-          <p style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--text-3)' }}>Posting and replying are part of Pro: 7 days free, then $6.99/mo or $49/yr.</p>
+          <p style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--text-3)' }}>Posting, replying, and journaling are part of Pro: 7 days free, then $6.99/mo or $49/yr.</p>
         </div>
       </main>
     </PageShell>
@@ -315,7 +309,7 @@ function TermsPage({ user, onNav }) {
         <p className="page-kicker">Legal</p>
         <h1 className="page-title" style={{ fontSize: 'clamp(32px, 4vw, 40px)', marginBottom: 8 }}>Terms of Service</h1>
         <p style={{ margin: '0 0 8px', fontSize: 13, color: 'var(--text-3)' }}>Last updated: November 2026</p>
-        <LegalSection title="The service">Christian Dating Do's &amp; Don'ts is operated by Christian App Empire LLC. We provide a faith-based community platform including a daily word, community thread, and weekly prompts. Features are subject to change.</LegalSection>
+        <LegalSection title="The service">Christian Dating Do's &amp; Don'ts is operated by Christian App Empire LLC. We provide a faith-based community platform including a daily word, a community thread, and a weekly prompt journal. Features are subject to change.</LegalSection>
         <LegalSection title="Your account">You are responsible for keeping your account credentials secure. You must be 18 or older to create an account.</LegalSection>
         <LegalSection title="Subscriptions">Joining is free. Posting, reacting, and replying require a paid membership, billed monthly or annually. New members get a 7-day free trial and add a card to start it. Your card is charged when the trial ends unless you cancel first. Memberships renew automatically until you cancel. You can cancel at any time from Manage billing, and cancellation takes effect at the end of the current billing period. We do not offer refunds for partial periods.</LegalSection>
         <LegalSection title="Your content">You own what you post. By posting you grant us a non-exclusive license to display your content within the platform. We reserve the right to remove any content that violates our community rules.</LegalSection>

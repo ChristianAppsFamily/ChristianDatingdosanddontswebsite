@@ -181,15 +181,20 @@ function Composer({ user, onSubmit }) {
   );
 }
 
-/* Shown to free members in place of the composer. Reading is free; posting, reacting, replying are Pro. */
-function UpgradeCard({ onSubscribe, trialUsed = false }) {
+/* Shown to free members in place of a Pro feature (the composer, the journal). */
+function UpgradeCard({
+  onSubscribe,
+  trialUsed = false,
+  title = 'Join the conversation',
+  body = 'Reading the Table is free. Posting, reacting, replying, and journaling are for members.',
+}) {
   return (
     <section className="upgrade-card" aria-labelledby="up-h">
       <span className="lock"><Icon name="lock" /></span>
       <div className="upgrade-body">
-        <h3 id="up-h">Join the conversation</h3>
+        <h3 id="up-h">{title}</h3>
         <p>
-          Reading the Table is free. Posting, reacting, and replying are for members.
+          {body}
           {trialUsed ? ' Your membership renews until you cancel.' : ' Start with 7 days free.'}
         </p>
         <div className="row">

@@ -5,8 +5,8 @@
 | Who | Can do |
 | --- | --- |
 | Visitor (not signed in) | Landing, public Daily Word, legal and faith pages. The Table is not readable. |
-| Free member (signed up, no card) | Daily Word, weekly prompt, journal, library, and **read** the full Table. |
-| Pro (trialing or active) | Everything above plus post, react, and reply on the Table. Same on web and app. |
+| Free member (signed up, no card) | Daily Word, library of saved words, and **read** the full Table. They see the weekly prompt question but cannot answer it. |
+| Pro (trialing or active) | Everything above plus post, react, and reply on the Table, and answer the weekly prompt in the journal. Same on web and app. |
 
 Pro is `users.is_premium`. Only the Stripe webhook (service role) writes it. Clients cannot, because column
 privileges were removed in `supabase/migrations/0002_pro_gating.sql`, and the RLS policies for posting require

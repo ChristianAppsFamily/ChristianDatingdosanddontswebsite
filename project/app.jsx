@@ -335,9 +335,9 @@ function App() {
     navigate('dashboard');
   };
 
-  const requirePro = () => {
+  const requirePro = (message = 'Start your 7-day free trial to join in.') => {
     if (isPro) return true;
-    setToast('Start your 7-day free trial to join in.');
+    setToast(message);
     return false;
   };
 
@@ -504,6 +504,7 @@ function App() {
   };
 
   const onSaveEntry = (e) => {
+    if (!requirePro('Journaling is part of Pro. Start your 7-day free trial.')) return;
     setEntries(x => {
       const next = [e, ...x];
       if (user) saveJson(storageKey(user, 'entries'), next);
@@ -565,13 +566,13 @@ function App() {
           />
         )}
         {route === 'word' && (
-          <WordPage user={activeUser} saved={saved} onSave={onSaveWord} onNav={navigate} />
+          <WordPage user={activeUser} isPro={isPro} saved={saved} onSave={onSaveWord} onNav={navigate} onSubscribe={handleSubscribe} />
         )}
         {route === 'journal' && (
-          <JournalPage user={activeUser} entries={entries} onSaveEntry={onSaveEntry} onNav={navigate} />
+          <JournalPage user={activeUser} isPro={isPro} entries={entries} onSaveEntry={onSaveEntry} onNav={navigate} onSubscribe={handleSubscribe} />
         )}
         {route === 'library' && (
-          <LibraryPage saved={saved} entries={entries} onNav={navigate} />
+          <LibraryPage isPro={isPro} saved={saved} entries={entries} onNav={navigate} onSubscribe={handleSubscribe} />
         )}
       </AppShell>
     );
