@@ -22,10 +22,12 @@ function AppShell({ user, route, onNav, children }) {
             <button className="avatar" aria-haspopup="menu" aria-expanded={menu} aria-label="Account menu" onClick={() => setMenu(!menu)}>{(user.name || 'Y')[0]}</button>
             {menu && (
               <div className="menu" role="menu">
-                <div className="menu-head"><b>{user.name}</b><span>{(STAGES[user.stage] || STAGES.seeking).label} · {user.plan === 'expired' ? 'Trial ended' : user.plan === 'monthly' ? 'Monthly member' : 'Annual member'}</span></div>
+                <div className="menu-head"><b>{user.name}</b><span>{(STAGES[user.stage] || STAGES.seeking).label} · {user.is_premium ? (user.subscription_status === 'trialing' ? 'Pro, free trial' : 'Pro') : 'Free member'}</span></div>
                 <button role="menuitem" onClick={() => onNav('word')}><Icon name="book-open" />Daily Word</button>
-                <button role="menuitem" onClick={() => window.dispatchEvent(new CustomEvent('cddd:subscribe'))}><Icon name="credit-card" />Manage subscription</button>
-                <button role="menuitem" onClick={() => onNav('landing')}><Icon name="log-out" />Sign out</button>
+                {user.is_premium || user.has_billing
+                  ? <button role="menuitem" onClick={() => window.dispatchEvent(new CustomEvent('cddd:billing'))}><Icon name="credit-card" />Manage billing</button>
+                  : <button role="menuitem" onClick={() => window.dispatchEvent(new CustomEvent('cddd:subscribe', { detail: { plan: 'annual' } }))}><Icon name="credit-card" />Start free trial</button>}
+                <button role="menuitem" onClick={() => onNav('signout')}><Icon name="log-out" />Sign out</button>
               </div>
             )}
           </div>
@@ -81,12 +83,12 @@ function AppCard() {
   );
 }
 
-function TablePage({ user, expired, posts, saved, onSave, h, onNav }) {
+function TablePage({ user, isPro, posts, saved, onSave, h, onNav }) {
   const [filter, setFilter] = useState('all');
   const word = useDailyWord();
   const list = filter === 'all' ? posts : posts.filter(p => p.stage === filter);
   return (
-    <main className="tbl" data-screen-label={expired ? '05 The Table (trial ended)' : '04 The Table'}>
+    <main className="tbl" data-screen-label={isPro ? '04 The Table (Pro)' : '04 The Table (free member)'}>
       <div className="wrap">
         <div className="tbl-hello">
           <div>
@@ -94,46 +96,36 @@ function TablePage({ user, expired, posts, saved, onSave, h, onNav }) {
             <h1 className="display">{greeting()}, Beloved</h1>
             <p className="tbl-stage">You're in <StageBadge stage={user.stage} />. {STAGES[user.stage].note + '.'}</p>
           </div>
-          {expired && <div className="trial-chip">Your trial has ended.<button className="btn btn-primary btn-sm" onClick={h.subscribe}>Subscribe</button></div>}
         </div>
         <div className="tbl-grid">
           <div className="tbl-word"><WordCard word={word} saved={saved.includes(word.reference)} onSave={() => onSave(word)} onOpen={() => onNav('word')} /></div>
           <section className="tbl-feed" aria-labelledby="tbl-h">
             <div className="feed-head">
               <div><h2 id="tbl-h">The Table</h2><p>Lift each other up. Anonymously.</p></div>
-              <span className="lift"><Icon name="flame" />Lift · 100</span>
             </div>
             <Filters value={filter} onChange={setFilter} />
-            {!expired && <Composer user={user} onSubmit={h.post} />}
+            {isPro
+              ? <Composer user={user} onSubmit={h.post} />
+              : <UpgradeCard onSubscribe={h.subscribe} trialUsed={!!user.subscription_status} />}
             <div className="feed-wrap">
               <div className="feed">
-                {list.map((p, i) => {
-                  const blur = expired && i > 0;
-                  return (
-                    <div key={p.id} className={blur ? 'gated' : ''} aria-hidden={blur ? 'true' : undefined} inert={blur ? '' : undefined}>
-                      <PostItem post={p} locked={expired} onReact={h.react} onReply={h.reply} onReplyReact={h.replyReact} />
-                    </div>
-                  );
-                })}
-                {list.length === 0 && <div className="empty"><Icon name="message-circle" /><h3>No posts here yet.</h3><p>Be the first to say something this week.</p></div>}
-              </div>
-              {expired && list.length > 1 && (
-                <div className="paywall">
-                  <div className="paywall-card inverse" role="dialog" aria-labelledby="pw-h">
-                    <span className="lock"><Icon name="lock" /></span>
-                    <h3 id="pw-h">Your trial has ended.</h3>
-                    <p>Subscribe to keep reading the Table, posting prayers, and praying with people in your stage.</p>
-                    <div className="row"><button className="btn btn-primary" onClick={h.subscribe}>Subscribe · $49/year</button><button className="btn btn-line" onClick={h.subscribe}>$6.99/month</button></div>
-                    <small>Your Daily Word stays open. We never gate the scripture.</small>
+                {list.map(p => (
+                  <div key={p.id}>
+                    <PostItem post={p} locked={!isPro} onReact={h.react} onReply={h.reply} onReplyReact={h.replyReact} />
                   </div>
-                </div>
-              )}
+                ))}
+                {list.length === 0 && (
+                  posts.length === 0
+                    ? <div className="empty"><Icon name="message-circle" /><h3>The Table is just getting started.</h3><p>{isPro ? 'Be the first to share a prayer or a praise.' : 'Posts from members will appear here.'}</p></div>
+                    : <div className="empty"><Icon name="message-circle" /><h3>No posts in this stage yet.</h3><p>Try another stage, or check back soon.</p></div>
+                )}
+              </div>
             </div>
           </section>
           <aside className="tbl-extras" aria-label="This week">
             <PromptCard stage={user.stage} onJournal={() => onNav('journal')} />
             <AppCard />
-            {!expired && <div className="quiet"><b>Before you open the Table</b><p>Name one person to pray for, then pause.</p></div>}
+            {isPro && <div className="quiet"><b>Before you open the Table</b><p>Name one person to pray for, then pause.</p></div>}
             <p className="faith">“Not by might, nor by power, but by my Spirit.”<span>(Zechariah 4:6)</span></p>
           </aside>
         </div>

@@ -20,7 +20,7 @@ function PageShell({ children, user, onNav }) {
             ) : (
               <>
                 <button className="btn btn-text btn-sm" onClick={() => onNav('login')}>Sign in</button>
-                <button className="btn btn-primary btn-sm" onClick={() => onNav('signup')}>Start free trial</button>
+                <button className="btn btn-primary btn-sm" onClick={() => onNav('signup')}>Join free</button>
               </>
             )}
           </nav>
@@ -63,8 +63,6 @@ function PageLink({ children, onClick }) {
   return <button type="button" className="page-link" onClick={onClick}>{children}</button>;
 }
 
-const DEFAULT_REACTION_COUNTS = { praying: 12, with_you: 8, amen: 24 };
-
 async function fetchPublicDailyWord() {
   const day = Math.floor(Date.now() / 86400000);
   const fallback = DAILY_WORDS[day % DAILY_WORDS.length];
@@ -97,62 +95,23 @@ async function fetchPublicDailyWord() {
   };
 }
 
-async function fetchDailyWordReactionCounts() {
-  if (!isSupabaseConfigured() || !sb) return DEFAULT_REACTION_COUNTS;
-  try {
-    const today = new Date().toISOString().slice(0, 10);
-    const { data: posts } = await sb
-      .from('community_posts')
-      .select('id')
-      .eq('category', 'word')
-      .gte('created_at', `${today}T00:00:00`);
-    if (!posts?.length) return DEFAULT_REACTION_COUNTS;
-    const postIds = posts.map(p => p.id);
-    const { data: reactions, error } = await sb
-      .from('post_reactions')
-      .select('kind')
-      .in('post_id', postIds);
-    if (error) { console.error('[pages] fetchDailyWordReactionCounts', error); return DEFAULT_REACTION_COUNTS; }
-    const counts = { praying: 0, with_you: 0, amen: 0 };
-    for (const r of reactions || []) {
-      if (counts[r.kind] != null) counts[r.kind] += 1;
-    }
-    if (counts.praying + counts.with_you + counts.amen === 0) return DEFAULT_REACTION_COUNTS;
-    return counts;
-  } catch (e) {
-    console.error('[pages] fetchDailyWordReactionCounts', e);
-    return DEFAULT_REACTION_COUNTS;
-  }
-}
-
 function DailyWordPage({ user, onNav }) {
   usePageTitle("Today's Word");
   const [word, setWord] = useState(() => {
     const day = Math.floor(Date.now() / 86400000);
     return DAILY_WORDS[day % DAILY_WORDS.length];
   });
-  const [reactions, setReactions] = useState(DEFAULT_REACTION_COUNTS);
-  const [showSignupPrompt, setShowSignupPrompt] = useState(false);
   const weekly = WEEKLY_PROMPTS.seeking;
 
   useEffect(() => {
     let active = true;
     (async () => {
-      const [w, r] = await Promise.all([
-        fetchPublicDailyWord(),
-        fetchDailyWordReactionCounts(),
-      ]);
+      const w = await fetchPublicDailyWord();
       if (!active) return;
       if (w) setWord(w);
-      setReactions(r);
     })();
     return () => { active = false; };
   }, []);
-
-  const handleReactionClick = () => {
-    if (user) return;
-    setShowSignupPrompt(true);
-  };
 
   return (
     <PageShell user={user} onNav={onNav}>
@@ -176,31 +135,14 @@ function DailyWordPage({ user, onNav }) {
           <p style={{ margin: '0 0 10px', fontFamily: 'var(--font-display)', fontSize: 20, lineHeight: 1.35 }}>{weekly.question}</p>
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-3)' }}>Sign in to answer this in your journal</p>
         </div>
-        <div className="react-row">
-          {[
-            ['praying', 'Praying', reactions.praying],
-            ['with_you', 'With You', reactions.with_you],
-            ['amen', 'Amen', reactions.amen],
-          ].map(([id, label, count]) => (
-            <button key={id} type="button" className="react-chip" onClick={handleReactionClick}>
-              <Icon name={id === 'praying' ? 'hand-heart' : id === 'with_you' ? 'heart' : 'check'} />
-              {label} · {count}
-            </button>
-          ))}
-        </div>
-        {showSignupPrompt && !user && (
-          <p style={{ margin: '12px 0 0', fontSize: 14, color: 'var(--text-2)' }}>
-            <PageLink onClick={() => onNav('signup')}>Sign up to pray with the community →</PageLink>
-          </p>
-        )}
         <div className="faith-card" style={{ marginTop: 48, textAlign: 'center' }}>
           <p className="page-kicker">Daily Word</p>
           <h2 className="page-title" style={{ fontSize: 28, marginBottom: 14 }}>Get your daily word every morning.</h2>
           <p className="page-lead" style={{ margin: '0 auto 22px' }}>
-            Join Christians in dating, engagement, and starting over. Seven days free.
+            Join Christians in dating, engagement, and starting over. Free to join.
           </p>
           <button className="btn btn-primary" onClick={() => onNav('signup')}>Join the community</button>
-          <p style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--text-3)' }}>$6.99/mo or $49/yr after your free trial.</p>
+          <p style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--text-3)' }}>Posting and replying are part of Pro: 7 days free, then $6.99/mo or $49/yr.</p>
         </div>
       </main>
     </PageShell>
@@ -351,7 +293,8 @@ function PrivacyPage({ user, onNav }) {
       <main className="page-main">
         <p className="page-kicker">Legal</p>
         <h1 className="page-title" style={{ fontSize: 'clamp(32px, 4vw, 40px)', marginBottom: 8 }}>Privacy Policy</h1>
-        <p style={{ margin: '0 0 8px', fontSize: 13, color: 'var(--text-3)' }}>Last updated: June 2026</p>
+        <p style={{ margin: '0 0 8px', fontSize: 13, color: 'var(--text-3)' }}>Last updated: November 2026</p>
+        <LegalSection title="Who we are">Christian Dating Do's &amp; Don'ts is operated by Christian App Empire LLC (&ldquo;we&rdquo;, &ldquo;us&rdquo;).</LegalSection>
         <LegalSection title="What we collect">When you create an account we collect your first name, city, and email address. We also collect your chosen life stage and any posts or replies you submit to the community.</LegalSection>
         <LegalSection title="What we do not collect">We do not collect your last name, phone number, or any identifying information beyond what you provide. We do not sell your data to anyone, ever.</LegalSection>
         <LegalSection title="How we use it">Your first name and city are displayed publicly within the community. Your email address is never displayed publicly. We use your email only to manage your account and send you product updates if you opt in.</LegalSection>
@@ -371,10 +314,10 @@ function TermsPage({ user, onNav }) {
       <main className="page-main">
         <p className="page-kicker">Legal</p>
         <h1 className="page-title" style={{ fontSize: 'clamp(32px, 4vw, 40px)', marginBottom: 8 }}>Terms of Service</h1>
-        <p style={{ margin: '0 0 8px', fontSize: 13, color: 'var(--text-3)' }}>Last updated: June 2026</p>
-        <LegalSection title="The service">We provide a faith-based community platform including a daily word, community thread, and weekly prompts. Features are subject to change.</LegalSection>
+        <p style={{ margin: '0 0 8px', fontSize: 13, color: 'var(--text-3)' }}>Last updated: November 2026</p>
+        <LegalSection title="The service">Christian Dating Do's &amp; Don'ts is operated by Christian App Empire LLC. We provide a faith-based community platform including a daily word, community thread, and weekly prompts. Features are subject to change.</LegalSection>
         <LegalSection title="Your account">You are responsible for keeping your account credentials secure. You must be 18 or older to create an account.</LegalSection>
-        <LegalSection title="Subscriptions">Subscriptions are billed monthly or annually. You may cancel at any time. Cancellations take effect at the end of the current billing period. We do not offer refunds for partial periods.</LegalSection>
+        <LegalSection title="Subscriptions">Joining is free. Posting, reacting, and replying require a paid membership, billed monthly or annually. New members get a 7-day free trial and add a card to start it. Your card is charged when the trial ends unless you cancel first. Memberships renew automatically until you cancel. You can cancel at any time from Manage billing, and cancellation takes effect at the end of the current billing period. We do not offer refunds for partial periods.</LegalSection>
         <LegalSection title="Your content">You own what you post. By posting you grant us a non-exclusive license to display your content within the platform. We reserve the right to remove any content that violates our community rules.</LegalSection>
         <LegalSection title="Our content">The Daily Word, devotionals, prompts, and all platform content are owned by Christian App Empire LLC. Do not reproduce or distribute them without permission.</LegalSection>
         <LegalSection title="Limitation of liability">This platform is provided as-is. We are not responsible for the content posted by community members. We are not a counseling service, a church, or a substitute for pastoral care.</LegalSection>

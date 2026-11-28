@@ -3,11 +3,11 @@
 const { useCallback: useAppCallback } = React;
 
 const DEFAULT_TWEAKS = /*EDITMODE-BEGIN*/{
-  "startScreen": "landing",
-  "trialMode": "premium"
+  "startScreen": "landing"
 }/*EDITMODE-END*/;
 
 const MEMBER_ROUTES = ['dashboard', 'table', 'word', 'journal', 'library'];
+const GUARDED_ROUTES = [...MEMBER_ROUTES, 'onboarding'];
 
 const SCREEN_PATHS = {
   landing: '/',
@@ -102,25 +102,25 @@ function tweaksEnabled() {
   }
 }
 
+const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
 function App() {
   const [tweaks, setTweak] = useTweaks(DEFAULT_TWEAKS);
   const [screen, setScreen] = useState(getInitialScreen);
   const [user, setUser] = useState(null);
-  const [trialMode, setTrialMode] = useState(tweaks.trialMode || 'premium');
-  const [posts, setPosts] = useState(() => SEED_POSTS.map(p => ({
-    ...p,
-    reactions: { ...p.reactions },
-    replies: (p.replies || []).map(r => ({ ...r, reactions: { ...r.reactions } })),
-  })));
-  const [signupInfo, setSignupInfo] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [posts, setPosts] = useState([]);
   const [saved, setSaved] = useState([]);
   const [entries, setEntries] = useState([]);
   const [toast, setToast] = useState(null);
   const showTweaks = tweaksEnabled();
 
+  // Pro access comes only from the server (users.is_premium, written by the Stripe webhook).
+  const isPro = !!user?.is_premium;
+
   useEffect(() => {
     if (!toast) return;
-    const id = setTimeout(() => setToast(null), 2200);
+    const id = setTimeout(() => setToast(null), 2600);
     return () => clearTimeout(id);
   }, [toast]);
 
@@ -129,17 +129,8 @@ function App() {
     if (urlScreen && urlScreen === screen) return;
     if (tweaks.startScreen && tweaks.startScreen !== screen) {
       setScreen(tweaks.startScreen);
-      if (MEMBER_ROUTES.includes(tweaks.startScreen) && !user) {
-        setUser({ name: 'Marcus', city: 'Houston, TX', stage: 'seeking', plan: 'annual' });
-      }
     }
   }, [tweaks.startScreen]);
-
-  useEffect(() => {
-    if (tweaks.trialMode && tweaks.trialMode !== trialMode) {
-      setTrialMode(tweaks.trialMode);
-    }
-  }, [tweaks.trialMode]);
 
   useEffect(() => {
     if (!user) {
@@ -152,87 +143,97 @@ function App() {
   }, [user?.id, user?.email, user?.name]);
 
   const reloadPosts = async (uid) => {
+    if (!uid) { setPosts([]); return; }
     const data = await dbFetchPosts(uid);
     if (data) setPosts(data);
   };
 
   useEffect(() => {
-    if (!isSupabaseConfigured() || !sb) return;
+    if (!isSupabaseConfigured() || !sb) { setAuthReady(true); return; }
     let active = true;
+    let checkoutResult = null;
 
     (async () => {
-      if (isOAuthCallbackUrl()) {
-        const params = new URLSearchParams(window.location.search);
-        const oauthResult = await handleOAuthCallback();
-        if (oauthResult && active) {
-          const { profile, user: authUser, hasStage } = oauthResult;
-          const md = authUser.user_metadata || {};
-          setSignupInfo({
-            name: profile?.name || md.full_name || authUser.email?.split('@')[0] || 'You',
-            city: profile?.city || 'somewhere',
-            email: authUser.email || '',
-            plan: profile?.plan || 'annual',
-          });
-          if (profile) {
-            setUser(profile);
-            const m = profile.is_premium ? 'premium' : 'expired';
-            setTrialMode(m); setTweak('trialMode', m);
+      try {
+        if (isOAuthCallbackUrl()) {
+          const params = new URLSearchParams(window.location.search);
+          const oauthResult = await handleOAuthCallback();
+          if (oauthResult && active) {
+            const { profile, hasStage } = oauthResult;
+            if (profile) setUser(profile);
+            await reloadPosts(profile?.id || null);
+            const nextScreen = params.get('screen') || (hasStage ? 'dashboard' : 'onboarding');
+            setScreen(nextScreen);
+            setTweak('startScreen', nextScreen);
+            clearOAuthUrlParams();
+            return;
           }
-          await reloadPosts(profile?.id || null);
-          const nextScreen = params.get('screen') || (hasStage ? 'dashboard' : 'onboarding');
-          setScreen(nextScreen);
-          setTweak('startScreen', nextScreen);
-          clearOAuthUrlParams();
-          return;
         }
+
+        const profile = await loadCurrentProfile();
+        if (!active) return;
+        if (profile) setUser(profile);
+        await reloadPosts(profile?.id || null);
+
+        const params = new URLSearchParams(window.location.search);
+        const checkout = params.get('checkout');
+        if (checkout) {
+          window.history.replaceState({}, '', window.location.pathname);
+          if (profile) checkoutResult = checkout;
+        }
+      } finally {
+        if (active) setAuthReady(true);
       }
 
-      const profile = await loadCurrentProfile();
-      if (!active) return;
-      if (profile) {
-        setUser(profile);
-        const m = profile.is_premium ? 'premium' : 'expired';
-        setTrialMode(m); setTweak('trialMode', m);
+      if (checkoutResult === 'cancel' && active) {
+        setToast('Checkout canceled. You have not been charged.');
       }
-      await reloadPosts(profile?.id || null);
-
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('checkout') === 'success') {
-        setTimeout(async () => {
+      if (checkoutResult === 'success' && active) {
+        // The Stripe webhook flips is_premium a few seconds after checkout. Poll for it.
+        setToast('Finishing your trial setup…');
+        for (let i = 0; i < 12 && active; i++) {
           const p = await loadCurrentProfile();
-          if (p && active) {
-            setUser(p);
-            const m = p.is_premium ? 'premium' : 'expired';
-            setTrialMode(m); setTweak('trialMode', m);
+          if (p?.is_premium) {
+            if (active) {
+              setUser(p);
+              setToast('Welcome to the Table. Your 7-day free trial has started.');
+            }
+            return;
           }
-        }, 1800);
+          await wait(1500);
+        }
+        if (active) setToast('Your payment is still processing. Refresh in a minute.');
       }
     })();
 
-    const { data: authSub } = sb.auth.onAuthStateChange(async (_evt, session) => {
+    // Keep work out of this callback's call stack (Supabase deadlocks if it awaits auth calls inline).
+    const { data: authSub } = sb.auth.onAuthStateChange((_evt, session) => {
       if (!active) return;
-      if (session?.user) {
-        const p = await loadCurrentProfile();
-        if (p) {
-          setUser(p);
-          const m = p.is_premium ? 'premium' : 'expired';
-          setTrialMode(m); setTweak('trialMode', m);
+      setTimeout(async () => {
+        if (!active) return;
+        if (session?.user) {
+          const p = await loadCurrentProfile();
+          if (p && active) setUser(p);
+          await reloadPosts(session.user.id);
+        } else {
+          setUser(null);
+          setPosts([]);
         }
-        await reloadPosts(session.user.id);
-      } else {
-        await reloadPosts(null);
-      }
+      }, 0);
     });
 
     return () => { active = false; authSub?.subscription?.unsubscribe?.(); };
   }, []);
 
   const navigate = useAppCallback((to, opts = {}) => {
-    let next = to === 'table' ? 'dashboard' : to;
-    if (next === 'landing' && user) {
+    let target = to;
+    if (to === 'signout') {
       setUser(null);
+      setPosts([]);
       if (isSupabaseConfigured()) signOutUser();
+      target = 'landing';
     }
+    const next = target === 'table' ? 'dashboard' : target;
     setScreen(next);
     setTweak('startScreen', next);
 
@@ -253,13 +254,19 @@ function App() {
     } else if (next !== 'dashboard') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-  }, [user, setTweak]);
+  }, [setTweak]);
 
   useEffect(() => {
     window.cdddNavigate = navigate;
     window.cdddUser = user;
     window.cdddScreen = screen;
   }, [navigate, user, screen]);
+
+  // Member screens need a signed-in member. Everyone else is sent to sign in.
+  useEffect(() => {
+    if (!authReady || user) return;
+    if (GUARDED_ROUTES.includes(screen)) navigate('login', { replace: true });
+  }, [authReady, user, screen, navigate]);
 
   useEffect(() => {
     const onPop = () => {
@@ -287,74 +294,55 @@ function App() {
   }, [screen]);
 
   const handleSignup = async (info) => {
-    setSignupInfo(info);
-    if (isSupabaseConfigured()) {
-      const data = await signUpUser({
-        email: info.email, password: info.password,
-        name: info.name, city: info.city, plan: info.plan,
-      });
-      // Email confirmation required: no session yet
-      if (!data?.session) {
-        setToast('Check your email to confirm, then sign in.');
-        navigate('login');
-        return;
-      }
-      const profile = await loadCurrentProfile();
-      if (profile) setUser(profile);
-      navigate('onboarding');
+    if (!isSupabaseConfigured()) throw new Error('Sign-up is unavailable right now. Please try again soon.');
+    const data = await signUpUser({
+      email: info.email, password: info.password,
+      name: info.name, city: info.city,
+    });
+    // Email confirmation required: no session yet
+    if (!data?.session) {
+      setToast('Check your email to confirm, then sign in.');
+      navigate('login');
       return;
     }
-    // Demo fallback only when Supabase is not configured
+    const profile = await loadCurrentProfile();
+    if (profile) setUser(profile);
     navigate('onboarding');
   };
 
   const handleLogin = async (info) => {
-    if (isSupabaseConfigured()) {
-      await signInUser({ email: info.email, password: info.password });
-      const profile = await loadCurrentProfile();
-      if (!profile) throw new Error('Could not load your profile. Try again.');
-      setUser(profile);
-      const m = profile.is_premium ? 'premium' : 'expired';
-      setTrialMode(m); setTweak('trialMode', m);
-      await reloadPosts(profile.id);
-      navigate(profile.stage ? 'dashboard' : 'onboarding');
-      return;
-    }
-    // Demo fallback only when Supabase is not configured
-    setUser({ name: 'Marcus', city: 'Houston, TX', stage: 'seeking', plan: 'annual' });
-    navigate('dashboard');
+    if (!isSupabaseConfigured()) throw new Error('Sign-in is unavailable right now. Please try again soon.');
+    await signInUser({ email: info.email, password: info.password });
+    const profile = await loadCurrentProfile();
+    if (!profile) throw new Error('Could not load your profile. Try again.');
+    setUser(profile);
+    await reloadPosts(profile.id);
+    navigate(profile.stage ? 'dashboard' : 'onboarding');
   };
 
   const handleForgotPassword = async (email) => {
-    if (!isSupabaseConfigured()) throw new Error('Password reset needs Supabase configured.');
+    if (!isSupabaseConfigured()) throw new Error('Password reset is unavailable right now.');
     await resetPassword(email);
   };
 
   const handleOnboardingComplete = async (stage) => {
-    if (isSupabaseConfigured()) {
-      const profile = await loadCurrentProfile();
-      if (!profile) throw new Error('Sign in again to finish onboarding.');
-      await updateUserRow(profile.id, { stage });
-      const updated = { ...profile, stage };
-      setUser(updated);
-      const m = updated.is_premium ? 'premium' : 'expired';
-      setTrialMode(m); setTweak('trialMode', m);
-      await reloadPosts(profile.id);
-      navigate('dashboard');
-      return;
-    }
-    setUser({
-      name: signupInfo?.name || 'You',
-      city: signupInfo?.city || 'somewhere',
-      stage,
-      plan: signupInfo?.plan || 'annual',
-    });
-    setTrialMode('premium');
-    setTweak('trialMode', 'premium');
+    if (!isSupabaseConfigured()) throw new Error('Could not save your stage. Please try again soon.');
+    const profile = await loadCurrentProfile();
+    if (!profile) throw new Error('Sign in again to finish onboarding.');
+    await updateUserRow(profile.id, { stage });
+    setUser({ ...profile, stage });
+    await reloadPosts(profile.id);
     navigate('dashboard');
   };
 
+  const requirePro = () => {
+    if (isPro) return true;
+    setToast('Start your 7-day free trial to join in.');
+    return false;
+  };
+
   const handleReact = (postId, kind) => {
+    if (!requirePro()) return;
     const target = posts.find(p => p.id === postId);
     const prevReaction = target ? target.userReaction : null;
     setPosts(prev => prev.map(p => {
@@ -372,20 +360,18 @@ function App() {
       }
       return next;
     }));
-    if (isSupabaseConfigured() && user?.id) {
-      dbToggleReaction({ postId, userId: user.id, kind, current: prevReaction }).catch(console.error);
-    }
+    dbToggleReaction({ postId, userId: user.id, kind, current: prevReaction }).catch(console.error);
   };
 
   const handleSubmitPost = ({ body, category, stage }) => {
-    const me = user || { name: 'You', city: 'here', stage: 'seeking' };
+    if (!requirePro()) return;
     const tempId = 'me-' + Date.now();
     const newPost = {
       id: tempId,
-      name: me.name || 'You',
-      location: me.city || 'here',
+      name: user.name || 'You',
+      location: user.city || 'here',
       time: 'just now',
-      stage: stage || me.stage,
+      stage: stage || user.stage,
       category,
       body,
       reactions: { praying: 0, with_you: 0, amen: 0 },
@@ -393,50 +379,70 @@ function App() {
       replies: [],
     };
     setPosts(prev => [newPost, ...prev]);
-    setToast('Shared with the Table');
-    if (isSupabaseConfigured() && user?.id) {
-      dbCreatePost({
-        userId: user.id, name: me.name, location: me.city,
-        stage: stage || me.stage, category, body,
+    dbCreatePost({
+      userId: user.id, name: user.name, location: user.city,
+      stage: stage || user.stage, category, body,
+    })
+      .then(savedPost => {
+        if (savedPost) {
+          setPosts(prev => prev.map(p => (p.id === tempId ? savedPost : p)));
+          setToast('Shared with the Table');
+        } else {
+          setPosts(prev => prev.filter(p => p.id !== tempId));
+          setToast('Could not share that. Please try again.');
+        }
       })
-        .then(savedPost => { if (savedPost) setPosts(prev => prev.map(p => (p.id === tempId ? savedPost : p))); })
-        .catch(console.error);
-    }
+      .catch(err => {
+        console.error(err);
+        setPosts(prev => prev.filter(p => p.id !== tempId));
+        setToast('Could not share that. Please try again.');
+      });
   };
 
   const handleReply = (postId, body) => {
-    const me = user || { name: 'You', city: 'here', stage: 'seeking' };
+    if (!requirePro()) return;
     const tempId = 'r-' + Date.now();
     const newReply = {
       id: tempId,
-      name: me.name || 'You',
-      location: me.city || 'here',
-      stage: me.stage || 'seeking',
+      name: user.name || 'You',
+      location: user.city || 'here',
+      stage: user.stage || 'seeking',
       time: 'just now',
       body,
       reactions: { praying: 0, with_you: 0, amen: 0 },
       userReaction: null,
     };
+    const dropTemp = () => setPosts(prev => prev.map(p =>
+      p.id === postId ? { ...p, replies: (p.replies || []).filter(r => r.id !== tempId) } : p
+    ));
     setPosts(prev => prev.map(p =>
       p.id === postId ? { ...p, replies: [...(p.replies || []), newReply] } : p
     ));
-    if (isSupabaseConfigured() && user?.id) {
-      dbCreateReply({
-        postId, userId: user.id, name: me.name, location: me.city,
-        stage: me.stage, body,
-      })
-        .then(savedReply => {
-          if (savedReply) setPosts(prev => prev.map(p =>
+    dbCreateReply({
+      postId, userId: user.id, name: user.name, location: user.city,
+      stage: user.stage, body,
+    })
+      .then(savedReply => {
+        if (savedReply) {
+          setPosts(prev => prev.map(p =>
             p.id === postId
               ? { ...p, replies: (p.replies || []).map(r => (r.id === tempId ? savedReply : r)) }
               : p
           ));
-        })
-        .catch(console.error);
-    }
+        } else {
+          dropTemp();
+          setToast('Could not send that reply. Please try again.');
+        }
+      })
+      .catch(err => {
+        console.error(err);
+        dropTemp();
+        setToast('Could not send that reply. Please try again.');
+      });
   };
 
   const handleReplyReact = (postId, replyId, kind) => {
+    if (!requirePro()) return;
     const targetPost = posts.find(p => p.id === postId);
     const targetReply = targetPost && (targetPost.replies || []).find(r => r.id === replyId);
     const prevReaction = targetReply ? targetReply.userReaction : null;
@@ -459,28 +465,33 @@ function App() {
       });
       return { ...p, replies };
     }));
-    if (isSupabaseConfigured() && user?.id) {
-      dbToggleReplyReaction({ replyId, userId: user.id, kind, current: prevReaction }).catch(console.error);
-    }
+    dbToggleReplyReaction({ replyId, userId: user.id, kind, current: prevReaction }).catch(console.error);
   };
 
-  const handleSubscribe = () => {
-    if (isSupabaseConfigured() && isStripeConfigured()) {
-      startCheckout(user, user?.plan).then(ok => {
-        if (!ok) { setTrialMode('premium'); setTweak('trialMode', 'premium'); }
-      });
-      return;
-    }
-    setTrialMode('premium');
-    setTweak('trialMode', 'premium');
-    setToast('Welcome to the Table');
+  const handleBilling = async () => {
+    const res = await openBillingPortal();
+    if (!res.ok) setToast(res.message);
+  };
+
+  // Free members start the 7-day card trial. Pro members manage billing instead.
+  const handleSubscribe = async (plan) => {
+    if (!user) { navigate('signup'); return; }
+    if (isPro) { await handleBilling(); return; }
+    setToast('Opening secure checkout…');
+    const res = await startCheckout(plan);
+    if (!res.ok) setToast(res.message);
   };
 
   useEffect(() => {
-    const sub = () => handleSubscribe();
-    window.addEventListener('cddd:subscribe', sub);
-    return () => window.removeEventListener('cddd:subscribe', sub);
-  }, [user, trialMode]);
+    const onSubscribe = (e) => handleSubscribe(e.detail?.plan);
+    const onBilling = () => handleBilling();
+    window.addEventListener('cddd:subscribe', onSubscribe);
+    window.addEventListener('cddd:billing', onBilling);
+    return () => {
+      window.removeEventListener('cddd:subscribe', onSubscribe);
+      window.removeEventListener('cddd:billing', onBilling);
+    };
+  }, [user, isPro]);
 
   const onSaveWord = (w) => {
     setSaved(s => {
@@ -501,11 +512,7 @@ function App() {
     });
   };
 
-  const expired = trialMode === 'expired';
-  const activeUser = user
-    ? { ...user, stage: user.stage || 'seeking' }
-    : { name: 'Marcus', city: 'Houston, TX', stage: 'seeking', plan: 'annual' };
-  const shellUser = { ...activeUser, plan: expired ? 'expired' : activeUser.plan };
+  const activeUser = user ? { ...user, stage: user.stage || 'seeking' } : null;
   const memberHandlers = {
     subscribe: handleSubscribe,
     react: handleReact,
@@ -516,7 +523,7 @@ function App() {
 
   let view;
   if (screen === 'landing') {
-    view = <Landing onNav={navigate} posts={posts} />;
+    view = <Landing onNav={navigate} posts={EXAMPLE_POSTS} />;
   } else if (screen === 'daily-word') {
     view = <DailyWordPage user={user} onNav={navigate} />;
   } else if (screen === 'our-story') {
@@ -537,16 +544,19 @@ function App() {
     view = <AuthPage key="login" mode="login" onComplete={handleLogin} onNav={navigate} />;
   } else if (screen === 'forgot') {
     view = <AuthPage key="forgot" mode="forgot" onComplete={() => {}} onForgotPassword={handleForgotPassword} onNav={navigate} />;
+  } else if (!activeUser) {
+    // Member screens while the session loads (or while redirecting to sign in).
+    view = <div style={{ minHeight: '100vh' }} aria-busy="true" />;
   } else if (screen === 'onboarding') {
     view = <Onboarding onComplete={handleOnboardingComplete} onNav={navigate} />;
   } else if (MEMBER_ROUTES.includes(screen)) {
     const route = screen === 'dashboard' || screen === 'table' ? 'table' : screen;
     view = (
-      <AppShell user={shellUser} route={route} onNav={navigate}>
+      <AppShell user={activeUser} route={route} onNav={navigate}>
         {route === 'table' && (
           <TablePage
             user={activeUser}
-            expired={expired}
+            isPro={isPro}
             posts={posts}
             saved={saved}
             onSave={onSaveWord}
@@ -587,27 +597,14 @@ function App() {
               { value: 'library', label: 'Library' },
             ]}
           />
-          {(screen === 'dashboard' || screen === 'table' || screen === 'word' || screen === 'journal' || screen === 'library') && (
+          {user && MEMBER_ROUTES.includes(screen) && (
             <>
-              <TweakSection label="Account state" />
+              <TweakSection label="Your life stage" />
               <TweakRadio
-                value={trialMode}
-                onChange={(m) => { setTrialMode(m); setTweak('trialMode', m); }}
-                options={[
-                  { value: 'premium', label: 'Premium' },
-                  { value: 'expired', label: 'Trial ended' },
-                ]}
+                value={user.stage}
+                onChange={(v) => setUser({ ...user, stage: v })}
+                options={STAGE_ORDER.map(id => ({ value: id, label: STAGES[id].label }))}
               />
-              {user && (
-                <>
-                  <TweakSection label="Your life stage" />
-                  <TweakRadio
-                    value={user.stage}
-                    onChange={(v) => setUser({ ...user, stage: v })}
-                    options={STAGE_ORDER.map(id => ({ value: id, label: STAGES[id].label }))}
-                  />
-                </>
-              )}
             </>
           )}
         </TweaksPanel>

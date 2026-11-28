@@ -1,7 +1,8 @@
 /* config.jsx — backend wiring: Supabase client + auth/payment helpers
 
    Supabase is live for this site (project: Christian Dating Coach AI / website schema).
-   Stripe keys stay placeholders until products/prices are created — see BACKEND.md.
+   Stripe runs entirely server-side (Edge Functions). Price IDs and secret keys live in
+   Supabase secrets, never in this file. See BACKEND.md.
    Optional overrides: window.__CDDD_CONFIG__ = { SUPABASE_URL, ... } before this script.
 */
 
@@ -9,11 +10,6 @@ const CONFIG = Object.assign({
   // SUPABASE (anon key is public by design)
   SUPABASE_URL: 'https://tgacfeisoaonzushuugh.supabase.co',
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRnYWNmZWlzb2Fvbnp1c2h1dWdoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ4ODk0MTQsImV4cCI6MjExMDQ2NTQxNH0.6HLWFNUA8tP4SnBABlsr3ZSrgo2jN15cNfiZ7rOE5wY',
-
-  // STRIPE — fill after creating products (see BACKEND.md)
-  STRIPE_PUBLISHABLE_KEY: 'pk_test_YOUR_STRIPE_KEY',
-  STRIPE_MONTHLY_PRICE_ID: 'price_XXX_MONTHLY',
-  STRIPE_ANNUAL_PRICE_ID: 'price_XXX_ANNUAL',
 
   // APP STORE
   APP_STORE_URL: 'https://apps.apple.com/us/app/christian-dating-dos-and-donts/id911295588',
@@ -25,17 +21,6 @@ function isSupabaseConfigured() {
     !CONFIG.SUPABASE_URL.includes('YOUR_PROJECT') &&
     !!CONFIG.SUPABASE_ANON_KEY &&
     CONFIG.SUPABASE_ANON_KEY !== 'YOUR_ANON_KEY'
-  );
-}
-
-function isStripeConfigured() {
-  return (
-    !!CONFIG.STRIPE_PUBLISHABLE_KEY &&
-    !CONFIG.STRIPE_PUBLISHABLE_KEY.includes('YOUR_STRIPE_KEY') &&
-    !!CONFIG.STRIPE_MONTHLY_PRICE_ID &&
-    !CONFIG.STRIPE_MONTHLY_PRICE_ID.includes('XXX') &&
-    !!CONFIG.STRIPE_ANNUAL_PRICE_ID &&
-    !CONFIG.STRIPE_ANNUAL_PRICE_ID.includes('XXX')
   );
 }
 
@@ -72,8 +57,10 @@ function profileFromRow(row, authUser) {
     name: row.name || 'You',
     city: row.city || 'somewhere',
     stage: row.stage || null,
-    plan: row.plan || 'annual',
     is_premium: !!row.is_premium,
+    subscription_status: row.subscription_status || null,
+    current_period_end: row.current_period_end || null,
+    has_billing: !!row.stripe_customer_id,
     email: row.email || authUser?.email || '',
   };
 }
@@ -95,13 +82,13 @@ function authErrorMessage(err) {
   return msg;
 }
 
-async function signUpUser({ email, password, name, city, plan }) {
+async function signUpUser({ email, password, name, city }) {
   if (!sb) throw new Error('Supabase not configured');
   const { data, error } = await sb.auth.signUp({
     email,
     password,
     options: {
-      data: { name, city, plan },
+      data: { name, city },
       emailRedirectTo: (typeof window !== 'undefined' ? window.location.origin : '') + '/auth/callback',
     },
   });
@@ -201,59 +188,55 @@ async function loadCurrentProfile() {
       id: user.id, email: user.email,
       name: md.name || md.full_name || 'You',
       city: md.city || 'somewhere',
-      plan: md.plan || 'annual',
     }).select();
     row = await fetchUserRow(user.id);
   }
   return profileFromRow(row, user);
 }
 
-async function startCheckout(user, planOverride) {
-  if (!isSupabaseConfigured() || !sb) {
-    console.warn('[stripe] Supabase not configured, skipping checkout.');
-    return false;
-  }
-  if (!isStripeConfigured()) {
-    console.warn('[stripe] Stripe not configured, skipping checkout.');
-    return false;
-  }
-  const plan = planOverride || user?.plan || 'annual';
-  const priceId = plan === 'monthly'
-    ? CONFIG.STRIPE_MONTHLY_PRICE_ID
-    : CONFIG.STRIPE_ANNUAL_PRICE_ID;
-
+/* Pull a readable message out of a supabase.functions.invoke error. */
+async function functionErrorMessage(error, fallback) {
   try {
-    const { data, error } = await sb.functions.invoke('create-checkout-session', {
-      body: {
-        priceId,
-        plan,
-        userId: user?.id || null,
-        email: user?.email || null,
-        successUrl: window.location.origin + '/dashboard?checkout=success',
-        cancelUrl: window.location.origin + '/dashboard?checkout=cancel',
-      },
-    });
-    if (error) throw error;
+    const body = await error?.context?.json?.();
+    if (body?.error) return body.error;
+  } catch (e) { /* response body was not JSON */ }
+  return fallback;
+}
 
-    if (data?.url) { window.location.href = data.url; return true; }
-    if (data?.id && window.Stripe) {
-      const stripe = window.Stripe(CONFIG.STRIPE_PUBLISHABLE_KEY);
-      await stripe.redirectToCheckout({ sessionId: data.id });
-      return true;
-    }
-    console.error('[stripe] Unexpected checkout response:', data);
-    return false;
+/* Calls an Edge Function with the member's session and redirects to the URL it returns.
+   Returns { ok: true } after redirecting, or { ok: false, message }. */
+async function redirectViaFunction(name, body, failMessage) {
+  if (!isSupabaseConfigured() || !sb) return { ok: false, message: failMessage };
+  try {
+    const { data, error } = await sb.functions.invoke(name, { body });
+    if (error) return { ok: false, message: await functionErrorMessage(error, failMessage) };
+    if (!data?.url) return { ok: false, message: failMessage };
+    window.location.href = data.url;
+    return { ok: true };
   } catch (e) {
-    console.error('[stripe] startCheckout failed:', e);
-    return false;
+    console.error(`[stripe] ${name} failed:`, e);
+    return { ok: false, message: failMessage };
   }
+}
+
+/* Start Stripe Checkout (7-day free trial, card required). Server derives the user from the session. */
+function startCheckout(plan) {
+  return redirectViaFunction(
+    'create-checkout-session',
+    { plan: plan === 'monthly' ? 'monthly' : 'annual' },
+    'Checkout could not start. Please try again.',
+  );
+}
+
+/* Open the Stripe Billing Portal (cancel, update card, invoices). */
+function openBillingPortal() {
+  return redirectViaFunction('create-portal-session', {}, 'Billing could not open. Please try again.');
 }
 
 Object.assign(window, {
   CONFIG,
   sb,
   isSupabaseConfigured,
-  isStripeConfigured,
   timeAgo,
   profileFromRow,
   fetchUserRow,
@@ -271,4 +254,5 @@ Object.assign(window, {
   updateUserRow,
   loadCurrentProfile,
   startCheckout,
+  openBillingPortal,
 });

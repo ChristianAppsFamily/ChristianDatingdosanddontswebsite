@@ -3,7 +3,6 @@ function AuthPage({ mode, onComplete, onNav, onForgotPassword }) {
   const isSignup = mode === 'signup';
   const isForgot = mode === 'forgot';
   const [f, setF] = useState({ name: '', city: '', email: '', password: '' });
-  const [plan, setPlan] = useState('annual');
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -42,7 +41,6 @@ function AuthPage({ mode, onComplete, onNav, onForgotPassword }) {
         city: f.city.trim() || 'somewhere',
         email: f.email.trim(),
         password: f.password,
-        plan,
       });
     } catch (err) {
       setError(typeof authErrorMessage === 'function' ? authErrorMessage(err) : (err.message || 'Something went wrong.'));
@@ -52,7 +50,7 @@ function AuthPage({ mode, onComplete, onNav, onForgotPassword }) {
 
   const handleGoogle = async () => {
     if (typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured()) {
-      setError('Sign-in is not configured yet. Email signup still works in demo mode.');
+      setError('Sign-in is unavailable right now. Please try again soon.');
       return;
     }
     setError(null);
@@ -66,11 +64,11 @@ function AuthPage({ mode, onComplete, onNav, onForgotPassword }) {
     }
   };
 
-  const title = isForgot ? 'Reset your password.' : isSignup ? 'Start your free trial.' : 'Sign in to the Table.';
+  const title = isForgot ? 'Reset your password.' : isSignup ? 'Join the community.' : 'Sign in to the Table.';
   const lead = isForgot
     ? 'Enter your email and we will send a reset link.'
     : isSignup
-      ? 'Seven days free. Cancel anytime. We never share your name beyond first name + city.'
+      ? 'Free to join. No card needed. We never share more than your first name and city.'
       : 'Pick up right where you left off.';
 
   return (
@@ -118,21 +116,8 @@ function AuthPage({ mode, onComplete, onNav, onForgotPassword }) {
               <input id="a-pw" className="input" type="password" value={f.password} onChange={set('password')} placeholder="••••••••" autoComplete={isSignup ? 'new-password' : 'current-password'} />
             </div>
           )}
-          {isSignup && (
-            <div className="field">
-              <span className="lbl" id="plan-lbl">Choose a plan</span>
-              <div className="plans" role="radiogroup" aria-labelledby="plan-lbl">
-                {[['monthly', 'Monthly', '$6.99/mo'], ['annual', 'Annual', '$49/yr', 'Save 42%']].map(([id, l, p, tag]) => (
-                  <button type="button" key={id} className="plan-opt" role="radio" aria-checked={plan === id} onClick={() => setPlan(id)}>
-                    <b>{l}</b><span>{p}</span>{tag && <em>{tag}</em>}
-                    <span className="radio">{plan === id && <Icon name="check" />}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
           <button type="submit" className="btn btn-primary btn-block" style={{ marginTop: 8 }} disabled={busy}>
-            {busy ? 'One moment…' : isForgot ? 'Send reset link' : isSignup ? 'Continue' : 'Sign in'}
+            {busy ? 'One moment…' : isForgot ? 'Send reset link' : isSignup ? 'Create free account' : 'Sign in'}
           </button>
           {!isForgot && !isSignup && (
             <p className="switch-line">
@@ -144,19 +129,14 @@ function AuthPage({ mode, onComplete, onNav, onForgotPassword }) {
               ? <>Remembered it? <button type="button" onClick={() => onNav('login')}>Sign in</button></>
               : isSignup
                 ? <>Already a member? <button type="button" onClick={() => onNav('login')}>Sign in</button></>
-                : <>New here? <button type="button" onClick={() => onNav('signup')}>Start free trial</button></>}
+                : <>New here? <button type="button" onClick={() => onNav('signup')}>Join free</button></>}
           </p>
         </form>
       </div>
-      <aside className="auth-side inverse" aria-label="From the community">
-        <p className="mk-mark">From the Table this morning</p>
-        <blockquote>“Single brothers: stop praying for a wife while you're still avoiding the work of becoming a husband. The waiting is the workshop.”</blockquote>
-        <cite><b>Tomás</b> · California <StageBadge stage="seeking" /></cite>
-        <div className="auth-stats">
-          <div><b>2,400+</b><span>members</span></div>
-          <div><b>140</b><span>posts this week</span></div>
-          <div><b>4</b><span>life stages</span></div>
-        </div>
+      <aside className="auth-side inverse" aria-label="Scripture">
+        <p className="mk-mark">A word for the road</p>
+        <blockquote>“Therefore encourage one another and build one another up, just as you are doing.”</blockquote>
+        <cite><b>1 Thessalonians 5:11</b></cite>
       </aside>
     </div>
   );

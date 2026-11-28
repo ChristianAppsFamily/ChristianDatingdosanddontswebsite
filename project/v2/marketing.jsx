@@ -12,7 +12,7 @@ function Landing({ onNav, posts }) {
           <Brand onClick={() => onNav('landing')} />
           <nav className="mk-nav-actions" aria-label="Account">
             <button className="btn btn-text btn-sm" onClick={() => onNav('login')}>Sign in</button>
-            <button className="btn btn-primary btn-sm" onClick={() => onNav('signup')}>Start free trial</button>
+            <button className="btn btn-primary btn-sm" onClick={() => onNav('signup')}>Join free</button>
           </nav>
         </div>
       </header>
@@ -37,13 +37,13 @@ function Hero({ onNav, post }) {
           <h1 className="display">Real people talking honestly about dating and faith.</h1>
           <p className="hero-sub">A verse every morning, a question every week, and believers who will pray for you and seek to encourage you.</p>
           <div className="hero-cta">
-            <button className="btn btn-primary" onClick={() => onNav('signup')}>Start free trial <Icon name="arrow-right" /></button>
+            <button className="btn btn-primary" onClick={() => onNav('signup')}>Join free <Icon name="arrow-right" /></button>
             <a className="btn btn-text" href="#what-you-get">Learn more</a>
           </div>
-          <p className="hero-fine">7 days free. $6.99/mo or $49/yr after.</p>
+          <p className="hero-fine">Free to join. Add posting with a 7-day free trial, then $6.99/mo or $49/yr.</p>
           <div className="hero-proof">
             <span className="stage-dots" aria-hidden="true">{STAGE_ORDER.map(s => <span key={s} style={{ background: `var(--${s}-dot)` }}></span>)}</span>
-            <span><b>2,400+ members</b> in the conversation this week.</span>
+            <span>For those seeking, dating, engaged, or starting over.</span>
           </div>
         </div>
         <div className="hero-media">
@@ -52,7 +52,7 @@ function Hero({ onNav, post }) {
           </div>
           {post && (
             <div className="hero-post">
-              <div className="hero-post-label">From the Table</div>
+              <div className="hero-post-label">Example post</div>
               <PostItem post={post} teaser />
             </div>
           )}
@@ -76,7 +76,7 @@ function TablePreview({ onNav, posts }) {
           </div>
         </div>
         <div className="table-sheet">
-          <div className="table-sheet-head"><h3>The Table</h3><span>Lift each other up. Anonymously.</span></div>
+          <div className="table-sheet-head"><h3>The Table</h3><span>Example posts</span></div>
           {shown.map((p, i) => (
             <div key={p.id} className={i > 0 ? 'gated' : ''} aria-hidden={i > 0 ? 'true' : undefined}>
               <PostItem post={p} teaser />
@@ -84,8 +84,8 @@ function TablePreview({ onNav, posts }) {
           ))}
           <div className="gate">
             <div className="gate-inner">
-              <p>Join to read the full Table</p>
-              <button className="btn btn-primary" onClick={() => onNav('signup')}>Start free trial <Icon name="arrow-right" /></button>
+              <p>Join free to read the full Table</p>
+              <button className="btn btn-primary" onClick={() => onNav('signup')}>Join free <Icon name="arrow-right" /></button>
             </div>
           </div>
         </div>
@@ -128,7 +128,7 @@ function Features({ posts }) {
             <span className="feat-num">02</span>
             <h3>The Table</h3>
             <p>An anonymous community thread. Pray, encourage, and amen one another by first name only.</p>
-            <div className="preview mini-feed"><PostItem post={p} teaser /></div>
+            <div className="preview mini-feed"><p className="example-tag">Example post</p><PostItem post={p} teaser /></div>
           </div>
           <div className="feat-card panel-plum">
             <span className="feat-num">03</span>
@@ -143,30 +143,29 @@ function Features({ posts }) {
 }
 
 function Pricing({ onNav }) {
-  const includes = ['Daily Word, every morning', 'Stage-aware community thread', 'Weekly prompt for your season', 'Pray and amen anonymously'];
+  const includes = ['Daily Word every morning, free', 'Read the whole Table, free', 'Weekly prompt and journal, free', 'Post, react, and reply with Pro'];
   return (
     <section className="mk-section" id="pricing" style={{ paddingTop: 0 }}>
       <div className="wrap">
         <div className="mk-head">
           <div><p className="sec-label">Pricing</p><h2 className="display">$6.99 a month. Or $49 a year.</h2></div>
-          <p>7-day free trial. Cancel anytime. The Daily Word stays free. We do not gate Scripture.</p>
+          <p>Joining is free. Pro adds posting, reacting, and replying, with a 7-day free trial (card required, cancel anytime). We do not gate Scripture.</p>
         </div>
         <div className="pricing">
           <div className="plan">
             <div className="plan-top"><span className="plan-name">Monthly</span></div>
             <div className="plan-price"><b>$6.99</b><span>per month</span></div>
-            <p className="plan-line">Start monthly. Switch later if you want.</p>
-            <button className="btn btn-line btn-block" onClick={() => onNav('signup')}>Start with monthly</button>
+            <p className="plan-line">7 days free, then $6.99 a month.</p>
+            <button className="btn btn-line btn-block" onClick={() => onNav('signup')}>Join free, try Pro monthly</button>
           </div>
           <div className="plan plan-featured inverse">
             <div className="plan-top"><span className="plan-name">Annual</span><span className="plan-badge">Best value · save 42%</span></div>
             <div className="plan-price"><b>$49</b><span>per year</span></div>
-            <p className="plan-line">Best price. Two months free.</p>
-            <button className="btn btn-primary btn-block" onClick={() => onNav('signup')}>Start annual trial</button>
+            <p className="plan-line">7 days free, then $49 a year. About five months free.</p>
+            <button className="btn btn-primary btn-block" onClick={() => onNav('signup')}>Join free, try Pro annual</button>
           </div>
           <ul className="plan-includes">{includes.map(t => <li key={t}><Icon name="check" />{t}</li>)}</ul>
         </div>
-        <p className="price-note">Need help paying? <a href="mailto:ChristianAppEmpire@gmail.com">Email us</a>. We have sponsored seats.</p>
       </div>
     </section>
   );
@@ -179,8 +178,8 @@ function FinalCTA({ onNav }) {
         <div>
           <p className="mk-mark">Join the Table</p>
           <h2 className="display">You don't have to do this alone.</h2>
-          <p>Seven days free. A verse, a question, and people who will pray with you.</p>
-          <button className="btn btn-ink" onClick={() => onNav('signup')}>Start free trial <Icon name="arrow-right" /></button>
+          <p>Free to join. A verse, a question, and people who will pray with you.</p>
+          <button className="btn btn-ink" onClick={() => onNav('signup')}>Join free <Icon name="arrow-right" /></button>
         </div>
         <div className="photo cta-photo">
           <LifestylePhoto src="uploads/cta-gathering.jpg" alt="Friends sharing tea and laughing together" />
@@ -242,7 +241,7 @@ function SiteFooter({ onNav }) {
           ))}
         </div>
         <div className="foot-base">
-          <span>© {new Date().getFullYear()} Christian Dating Do's &amp; Don'ts</span>
+          <span>© {new Date().getFullYear()} Christian App Empire LLC</span>
           <span><q>Plans fail for lack of counsel, but with many advisers they succeed.</q> (Proverbs 15:22)</span>
         </div>
       </div>

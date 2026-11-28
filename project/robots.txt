@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /onboarding
+Disallow: /word
+Disallow: /journal
+Disallow: /library
+Disallow: /auth/
+
+Sitemap: https://christiandatingdosanddonts.com/sitemap.xml

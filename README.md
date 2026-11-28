@@ -1,22 +1,9 @@
-# READ THIS FIRST
+# Christian Dating Do's & Don'ts: website
 
-This is a **handoff bundle** from Claude Design (claude.ai/design).
+Static React site (React 18 UMD + Babel in the browser) deployed on Vercel from `project/`.
+Backend: Supabase (auth, Postgres, Edge Functions) and Stripe.
 
-A user mocked up designs in HTML/CSS/JS using an AI design tool, then exported this bundle so a coding agent can implement the designs for real.
-
-## What you should do — IMPORTANT
-
-**Read `christiandatingdosanddonts-com/project/Christian Dating Do's and Don'ts.html` in full.** The user had this file open when they triggered the handoff, so it's almost certainly the primary design they want built. Read it top to bottom — don't skim. Then **follow its imports**: open every file it pulls in (shared components, CSS, scripts) so you understand how the pieces fit together before you start implementing.
-
-**If anything is ambiguous, ask the user to confirm before you start implementing.** It's much cheaper to clarify scope up front than to build the wrong thing.
-
-## About the design files
-
-The design medium is **HTML/CSS/JS** — these are prototypes, not production code. Your job is to **recreate them pixel-perfectly** in whatever technology makes sense for the target codebase (React, Vue, native, whatever fits). Match the visual output; don't copy the prototype's internal structure unless it happens to fit.
-
-**Don't render these files in a browser or take screenshots unless the user asks you to.** Everything you need — dimensions, colors, layout rules — is spelled out in the source. Read the HTML and CSS directly; a screenshot won't tell you anything they don't.
-
-## Bundle contents
-
-- `christiandatingdosanddonts-com/README.md` — this file
-- `christiandatingdosanddonts-com/project/` — the `christiandatingdosanddonts.com` project files (HTML prototypes, assets, components)
+- `project/`: the site (entry: `index.html`, then `config.jsx`, `data.jsx`, `v2/*.jsx`, `pages*.jsx`, `app.jsx`)
+- `supabase/`: migrations, seed (Daily Words only), Edge Functions
+- `BACKEND.md`: setup, secrets, Stripe, and deploy steps
+- Local preview: `cd project && python3 -m http.server 8765`

@@ -60,11 +60,12 @@ function Filters({ value, onChange }) {
   );
 }
 
-function ReactionRow({ item, small, locked, onReact }) {
+/* disabled: preview/teaser, nothing happens. locked: free member, tapping prompts the trial. */
+function ReactionRow({ item, small, locked, disabled, onReact }) {
   return REACTIONS.map(r => (
-    <button key={r.id} className={'react' + (small ? ' react-sm' : '')} aria-pressed={item.userReaction === r.id}
-      disabled={locked} aria-label={`${r.label}, ${item.reactions[r.id]}`}
-      onClick={e => { e.stopPropagation(); !locked && onReact && onReact(r.id); }}>
+    <button key={r.id} className={'react' + (small ? ' react-sm' : '') + (locked ? ' is-locked' : '')} aria-pressed={item.userReaction === r.id}
+      disabled={disabled} aria-label={`${r.label}, ${item.reactions[r.id]}`}
+      onClick={e => { e.stopPropagation(); !disabled && onReact && onReact(r.id); }}>
       <Icon name={r.icon} /><b>{item.reactions[r.id]}</b><span className="lbl">{r.label}</span>
     </button>
   ));
@@ -94,7 +95,7 @@ function PostItem({ post, onReact, onReply, onReplyReact, locked = false, teaser
       <p className="post-body">{post.body}</p>
       {!hideActions && (
         <div className="actions">
-          <ReactionRow item={post} locked={locked || teaser} onReact={k => onReact && onReact(post.id, k)} />
+          <ReactionRow item={post} locked={locked} disabled={teaser} onReact={k => onReact && onReact(post.id, k)} />
           <button className="replies-btn" aria-expanded={open} disabled={teaser} onClick={e => { e.stopPropagation(); toggle(); }}>
             <Icon name="message-circle" />{replies.length} {replies.length === 1 ? 'Reply' : 'Replies'}
           </button>
@@ -135,8 +136,8 @@ function ReplyBox({ locked, onSubmit }) {
   const MAX = 280;
   if (locked) return (
     <div className="reply-locked">
-      <span>Subscribe to join the conversation.</span>
-      <a href="#" onClick={e => { e.preventDefault(); window.dispatchEvent(new CustomEvent('cddd:subscribe')); }}>Subscribe →</a>
+      <span>Replying is for members on the 7-day free trial.</span>
+      <a href="#" onClick={e => { e.preventDefault(); window.dispatchEvent(new CustomEvent('cddd:subscribe', { detail: { plan: 'annual' } })); }}>Start free trial →</a>
     </div>
   );
   const submit = () => { const t = text.trim(); if (!t) return; onSubmit(t.slice(0, MAX)); setText(''); };
@@ -180,6 +181,27 @@ function Composer({ user, onSubmit }) {
   );
 }
 
+/* Shown to free members in place of the composer. Reading is free; posting, reacting, replying are Pro. */
+function UpgradeCard({ onSubscribe, trialUsed = false }) {
+  return (
+    <section className="upgrade-card" aria-labelledby="up-h">
+      <span className="lock"><Icon name="lock" /></span>
+      <div className="upgrade-body">
+        <h3 id="up-h">Join the conversation</h3>
+        <p>
+          Reading the Table is free. Posting, reacting, and replying are for members.
+          {trialUsed ? ' Your membership renews until you cancel.' : ' Start with 7 days free.'}
+        </p>
+        <div className="row">
+          <button className="btn btn-primary btn-sm" onClick={() => onSubscribe('annual')}>{trialUsed ? 'Rejoin' : 'Start free trial'} · $49/year</button>
+          <button className="btn btn-line btn-sm" onClick={() => onSubscribe('monthly')}>$6.99/month</button>
+        </div>
+        <small>{trialUsed ? 'Cancel anytime from Manage billing.' : '7-day free trial. Card required. Cancel anytime.'}</small>
+      </div>
+    </section>
+  );
+}
+
 const BANNER_KEY = 'cddd:appBannerDismissed';
 function AppBanner() {
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(BANNER_KEY) === '1'; } catch (e) { return false; } });
@@ -210,4 +232,4 @@ function greeting(d = new Date()) {
 }
 const todayStr = (d = new Date()) => d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
-Object.assign(window, { STAGES, STAGE_ORDER, KINDS, REACTIONS, APP_STORE_URL, Icon, Mono, Brand, StageBadge, Filters, ReactionRow, PostItem, Replies, ReplyBox, Composer, AppBanner, Toast, greeting, todayStr });
+Object.assign(window, { STAGES, STAGE_ORDER, KINDS, REACTIONS, APP_STORE_URL, Icon, Mono, Brand, StageBadge, Filters, ReactionRow, PostItem, Replies, ReplyBox, Composer, UpgradeCard, AppBanner, Toast, greeting, todayStr });

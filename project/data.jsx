@@ -1,6 +1,8 @@
-/* data.jsx, seed content for the community thread + daily word */
+/* data.jsx: static example posts for marketing pages, plus daily word content.
+   EXAMPLE_POSTS is illustration only. It appears on the landing page and the
+   sign-in sidebar and is never mixed into the real Table. */
 
-const SEED_POSTS = [
+const EXAMPLE_POSTS = [
   {
     id: 'p1',
     name: 'Marcus',
@@ -253,9 +255,8 @@ const WEEKLY_PROMPTS = {
 
 /* ================================================================
    SUPABASE DATA LAYER
-   These replace the in-memory SEED_POSTS / DAILY_WORDS when configured.
-   When Supabase isn't configured (or a query fails) the callers fall back
-   to the seed arrays above so the prototype keeps rendering.
+   The Table is read from Supabase for signed-in members only.
+   Daily words fall back to the DAILY_WORDS array above if a query fails.
    ================================================================ */
 
 const _emptyCounts = () => ({ praying: 0, with_you: 0, amen: 0 });
@@ -412,7 +413,7 @@ async function dbToggleReplyReaction({ replyId, userId, kind, current }) {
 }
 
 Object.assign(window, {
-  SEED_POSTS, DAILY_WORDS, WEEKLY_PROMPTS,
+  EXAMPLE_POSTS, DAILY_WORDS, WEEKLY_PROMPTS,
   dbFetchPosts, dbFetchDailyWord, dbCreatePost, dbCreateReply,
   dbToggleReaction, dbToggleReplyReaction,
 });
