@@ -8,8 +8,8 @@
 
 const CONFIG = Object.assign({
   // SUPABASE (anon key is public by design)
-  SUPABASE_URL: 'https://tgacfeisoaonzushuugh.supabase.co',
-  SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRnYWNmZWlzb2Fvbnp1c2h1dWdoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ4ODk0MTQsImV4cCI6MjExMDQ2NTQxNH0.6HLWFNUA8tP4SnBABlsr3ZSrgo2jN15cNfiZ7rOE5wY',
+  SUPABASE_URL: 'hhttps://rprxrikowttufcmlbijy.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_cKBbZ4LNz3N2bOa4OaxO-A_qNSb9Ok2',
 
   // APP STORE
   APP_STORE_URL: 'https://apps.apple.com/us/app/christian-dating-dos-and-donts/id911295588',
