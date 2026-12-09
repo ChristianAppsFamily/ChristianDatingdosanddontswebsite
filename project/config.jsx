@@ -8,7 +8,7 @@
 
 const CONFIG = Object.assign({
   // SUPABASE (anon key is public by design)
-  SUPABASE_URL: 'hhttps://rprxrikowttufcmlbijy.supabase.co',
+  SUPABASE_URL: 'https://rprxrikowttufcmlbijy.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_cKBbZ4LNz3N2bOa4OaxO-A_qNSb9Ok2',
 
   // APP STORE
