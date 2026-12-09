@@ -256,7 +256,7 @@ const WEEKLY_PROMPTS = {
 /* ================================================================
    SUPABASE DATA LAYER
    The Table is read from Supabase for signed-in members only.
-   Daily words fall back to the DAILY_WORDS array above if a query fails.
+   The published Daily Word comes from the same dated rows on web and mobile.
    ================================================================ */
 
 const _emptyCounts = () => ({ praying: 0, with_you: 0, amen: 0 });
@@ -333,27 +333,76 @@ async function dbFetchPosts(currentUserId) {
   }));
 }
 
-/* Today's Daily Word (falls back to most recent on/before today). */
+/* Both clients use the UTC publishing day and the same tie breakers. */
 async function dbFetchDailyWord() {
   if (!sb) return null;
   const today = new Date().toISOString().slice(0, 10);
-  let { data, error } = await sb
-    .from('daily_words').select('*')
-    .eq('date', today)
+  const { data, error } = await sb
+    .from('daily_words').select('id,date,type,body,reference,translation,reflection')
+    .lte('date', today)
+    .order('date', { ascending: false })
     .order('created_at', { ascending: false })
-    .limit(1);
-  if (error) { console.error('[data] dbFetchDailyWord', error); return null; }
-  if (!data || !data.length) {
-    const res = await sb
-      .from('daily_words').select('*')
-      .lte('date', today)
-      .order('date', { ascending: false })
-      .limit(1);
-    data = res.data;
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+function useDailyWord() {
+  const [state, setState] = React.useState({ word: null, loading: true, failed: false });
+  React.useEffect(() => {
+    const dayLength = 86_400_000;
+    let timer;
+    let request = 0;
+    let mounted = true;
+    const load = async () => {
+      const current = ++request;
+      clearTimeout(timer);
+      timer = setTimeout(load, dayLength - Date.now() % dayLength);
+      try {
+        const word = await dbFetchDailyWord();
+        if (mounted && current === request) setState({ word, loading: false, failed: false });
+      } catch (error) {
+        console.error('[data] dbFetchDailyWord', error);
+        if (mounted && current === request) {
+          setState(previous => ({ ...previous, loading: false, failed: true }));
+        }
+      }
+    };
+    load();
+    window.addEventListener('focus', load);
+    return () => {
+      mounted = false;
+      clearTimeout(timer);
+      window.removeEventListener('focus', load);
+    };
+  }, []);
+  return state;
+}
+
+function formatWordDate(date) {
+  return new Date(date + 'T00:00:00Z').toLocaleDateString('en-US', {
+    weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC',
+  });
+}
+
+function savedWordKey(word) {
+  return word.reference || word.id;
+}
+
+async function shareDailyWord() {
+  const url = new URL('/daily-word', window.location.origin).href;
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'Daily Word', url });
+    } else {
+      await navigator.clipboard.writeText(url);
+      return 'Link copied';
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') return 'You can copy the link from the Daily Word page.';
   }
-  if (!data || !data.length) return null;
-  const w = data[0];
-  return { type: w.type, body: w.body, reference: w.reference, translation: w.translation, reflection: w.reflection };
 }
 
 /* Insert a new post and return it in card shape. */
@@ -414,6 +463,7 @@ async function dbToggleReplyReaction({ replyId, userId, kind, current }) {
 
 Object.assign(window, {
   EXAMPLE_POSTS, DAILY_WORDS, WEEKLY_PROMPTS,
-  dbFetchPosts, dbFetchDailyWord, dbCreatePost, dbCreateReply,
+  dbFetchPosts, dbFetchDailyWord, useDailyWord, formatWordDate, savedWordKey, shareDailyWord,
+  dbCreatePost, dbCreateReply,
   dbToggleReaction, dbToggleReplyReaction,
 });

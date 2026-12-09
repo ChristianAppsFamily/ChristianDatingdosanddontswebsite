@@ -24,6 +24,7 @@ function AppShell({ user, route, onNav, children }) {
               <div className="menu" role="menu">
                 <div className="menu-head"><b>{user.name}</b><span>{(STAGES[user.stage] || STAGES.seeking).label} · {user.is_premium ? (user.subscription_status === 'trialing' ? 'Pro, free trial' : 'Pro') : 'Free member'}</span></div>
                 <button role="menuitem" onClick={() => onNav('word')}><Icon name="book-open" />Daily Word</button>
+                <button role="menuitem" onClick={() => { setMenu(false); onNav('onboarding'); }}><Icon name="compass" />Change stage</button>
                 {user.is_premium || user.has_billing
                   ? <button role="menuitem" onClick={() => window.dispatchEvent(new CustomEvent('cddd:billing'))}><Icon name="credit-card" />Manage billing</button>
                   : <button role="menuitem" onClick={() => window.dispatchEvent(new CustomEvent('cddd:subscribe', { detail: { plan: 'annual' } }))}><Icon name="credit-card" />Start free trial</button>}
@@ -41,20 +42,29 @@ function AppShell({ user, route, onNav, children }) {
   );
 }
 
-function useDailyWord() {
-  return useMemo(() => DAILY_WORDS[Math.floor(Date.now() / 86400000) % DAILY_WORDS.length], []);
+function DailyWordStatus({ loading, failed }) {
+  if (loading) return <p className="hint" role="status">Loading the Daily Word…</p>;
+  const sample = DAILY_WORDS[0];
+  return (
+    <section className="word-card" aria-label="Sample reading">
+      <p className="hint" role="status">{failed ? 'Could not load the Daily Word. Try refreshing.' : 'There is no published Daily Word yet.'}</p>
+      <p className="type">Sample reading</p>
+      <blockquote>{sample.body}</blockquote>
+      <p className="word-ref"><b>{sample.reference}</b> · {sample.translation}</p>
+    </section>
+  );
 }
 
-function WordCard({ word, saved, onSave, onOpen }) {
+function WordCard({ word, saved, onSave, onOpen, onShare }) {
   return (
     <section className="word-card" aria-label="Daily Word">
       <div className="top"><span className="type">{word.type}</span><button className="open" onClick={onOpen}>Daily Word <Icon name="arrow-up-right" /></button></div>
       <blockquote>{word.body}</blockquote>
-      <p className="word-ref"><b>{word.reference}</b>· {word.translation}</p>
+      <p className="word-ref"><b>{word.reference}</b>{word.translation && <> · {word.translation}</>}</p>
       {word.reflection && <p className="refl">{word.reflection}</p>}
       <div className="acts">
         <button className="ghost" aria-pressed={saved} onClick={onSave}><Icon name="bookmark" />{saved ? 'Saved' : 'Save'}</button>
-        <button className="ghost"><Icon name="share" />Share</button>
+        <button className="ghost" onClick={onShare}><Icon name="share" />Share</button>
       </div>
     </section>
   );
@@ -78,16 +88,16 @@ function AppCard() {
     <section className="app-card">
       <span className="ico"><Icon name="smartphone" /></span>
       <h3>Take it with you</h3>
-      <p>The Christian Dating Do's &amp; Don'ts app delivers your daily verse and prayer wall on iOS.</p>
-      <div className="note"><b>App and community accounts are separate.</b> Use the same email on both to keep things organized.</div>
+      <p>The Christian Dating Do's &amp; Don'ts app delivers your daily verse and prayer wall.</p>
+      <div className="note">Use your website account to sign in to the shared app.</div>
       <a className="btn btn-line btn-sm btn-block" href={APP_STORE_URL} target="_blank" rel="noopener noreferrer">Download free app <Icon name="arrow-up-right" /></a>
     </section>
   );
 }
 
-function TablePage({ user, isPro, posts, saved, onSave, h, onNav }) {
+function TablePage({ user, isPro, posts, saved, onSave, onShare, h, onNav }) {
   const [filter, setFilter] = useState('all');
-  const word = useDailyWord();
+  const { word, loading, failed } = useDailyWord();
   const list = filter === 'all' ? posts : posts.filter(p => p.stage === filter);
   return (
     <main className="tbl" data-screen-label={isPro ? '04 The Table (Pro)' : '04 The Table (free member)'}>
@@ -100,7 +110,10 @@ function TablePage({ user, isPro, posts, saved, onSave, h, onNav }) {
           </div>
         </div>
         <div className="tbl-grid">
-          <div className="tbl-word"><WordCard word={word} saved={saved.includes(word.reference)} onSave={() => onSave(word)} onOpen={() => onNav('word')} /></div>
+          <div className="tbl-word">{word
+            ? <WordCard word={word} saved={saved.includes(savedWordKey(word))} onSave={() => onSave(word)} onOpen={() => onNav('word')} onShare={onShare} />
+            : <DailyWordStatus loading={loading} failed={failed} />}
+          </div>
           <section className="tbl-feed" aria-labelledby="tbl-h">
             <div className="feed-head">
               <div><h2 id="tbl-h">The Table</h2><p>Lift each other up. Anonymously.</p></div>
@@ -136,24 +149,26 @@ function TablePage({ user, isPro, posts, saved, onSave, h, onNav }) {
   );
 }
 
-function WordPage({ user, isPro, saved, onSave, onNav, onSubscribe }) {
-  const word = useDailyWord();
-  const isSaved = saved.includes(word.reference);
+function WordPage({ user, isPro, saved, onSave, onShare, onNav, onSubscribe }) {
+  const { word, loading, failed } = useDailyWord();
+  const isSaved = word && saved.includes(savedWordKey(word));
   return (
     <main className="reader" data-screen-label="06 Daily Word">
       <div className="wrap">
         <article className="reader-col rise">
-          <div className="reader-meta"><span>{todayStr()}</span><span>Daily Word</span></div>
-          <div className="reader-plate">
-            <span className="type">{word.type}</span>
-            <blockquote>{word.body}</blockquote>
-            <p className="word-ref"><b>{word.reference}</b>· {word.translation}</p>
-          </div>
-          {word.reflection && <p className="reader-refl">{word.reflection}</p>}
-          <div className="reader-acts">
-            <button className="ghost" aria-pressed={isSaved} onClick={() => onSave(word)}><Icon name="bookmark" />{isSaved ? 'Saved' : 'Save'}</button>
-            <button className="ghost"><Icon name="share" />Share</button>
-          </div>
+          <div className="reader-meta"><span>{word && formatWordDate(word.date)}</span><span>Daily Word</span></div>
+          {word ? <>
+            <div className="reader-plate">
+              <span className="type">{word.type}</span>
+              <blockquote>{word.body}</blockquote>
+              <p className="word-ref"><b>{word.reference}</b>{word.translation && <> · {word.translation}</>}</p>
+            </div>
+            {word.reflection && <p className="reader-refl">{word.reflection}</p>}
+            <div className="reader-acts">
+              <button className="ghost" aria-pressed={isSaved} onClick={() => onSave(word)}><Icon name="bookmark" />{isSaved ? 'Saved' : 'Save'}</button>
+              <button className="ghost" onClick={onShare}><Icon name="share" />Share</button>
+            </div>
+          </> : <DailyWordStatus loading={loading} failed={failed} />}
         </article>
         <div className="reader-next"><PromptCard stage={user.stage} isPro={isPro} onJournal={() => onNav('journal')} onSubscribe={onSubscribe} /></div>
       </div>
@@ -199,9 +214,10 @@ function JournalPage({ user, isPro, entries, onSaveEntry, onNav, onSubscribe }) 
   );
 }
 
-function LibraryPage({ isPro, saved, entries, onNav, onSubscribe }) {
+function LibraryPage({ isPro, saved, savedWordDetails, entries, onNav, onSubscribe }) {
   const [tab, setTab] = useState('saved');
-  const words = DAILY_WORDS.filter(w => saved.includes(w.reference));
+  const words = saved.map(key => savedWordDetails.find(w => w && savedWordKey(w) === key)
+    || DAILY_WORDS.find(w => w.reference === key)).filter(Boolean);
   return (
     <main className="lib" data-screen-label="08 Library">
       <div className="wrap">
@@ -211,7 +227,7 @@ function LibraryPage({ isPro, saved, entries, onNav, onSubscribe }) {
           <button className="chip" role="tab" aria-selected={tab === 'refl'} aria-pressed={tab === 'refl'} onClick={() => setTab('refl')}><Icon name="pen-line" />Reflections · {entries.length}</button>
         </div>
         {tab === 'saved' && (words.length ? (
-          <div className="lib-list">{words.map(w => <article className="lib-item" key={w.reference}><span className="type">{w.type}</span><blockquote>{w.body}</blockquote><div className="row"><p className="word-ref"><b>{w.reference}</b>{w.translation}</p></div></article>)}</div>
+          <div className="lib-list">{words.map(w => <article className="lib-item" key={savedWordKey(w)}><span className="type">{w.type}</span><blockquote>{w.body}</blockquote><div className="row"><p className="word-ref"><b>{w.reference}</b>{w.translation}</p></div></article>)}</div>
         ) : <div className="empty lib-empty"><Icon name="bookmark" /><h3>Nothing saved yet.</h3><p>Tap Save on a Daily Word and it lands here.</p><button className="btn btn-line btn-sm" style={{ marginTop: 18 }} onClick={() => onNav('word')}>Today's reading</button></div>)}
         {tab === 'refl' && (entries.length ? (
           <div className="lib-list">{entries.map((e, i) => <article className="lib-item" key={i}><span className="type" style={{ color: 'var(--text-3)' }}>{e.date}</span><p style={{ fontSize: 16, lineHeight: 1.6 }}>{e.text}</p><p className="word-ref">{e.q}</p></article>)}</div>

@@ -63,72 +63,27 @@ function PageLink({ children, onClick }) {
   return <button type="button" className="page-link" onClick={onClick}>{children}</button>;
 }
 
-async function fetchPublicDailyWord() {
-  const day = Math.floor(Date.now() / 86400000);
-  const fallback = DAILY_WORDS[day % DAILY_WORDS.length];
-  if (!isSupabaseConfigured() || !sb) return { ...fallback, id: null };
-
-  const today = new Date().toISOString().slice(0, 10);
-  let { data, error } = await sb
-    .from('daily_words').select('*')
-    .eq('date', today)
-    .order('created_at', { ascending: false })
-    .limit(1);
-  if (error) { console.error('[pages] fetchPublicDailyWord', error); return { ...fallback, id: null }; }
-  if (!data || !data.length) {
-    const res = await sb
-      .from('daily_words').select('*')
-      .lte('date', today)
-      .order('date', { ascending: false })
-      .limit(1);
-    data = res.data;
-  }
-  if (!data || !data.length) return { ...fallback, id: null };
-  const w = data[0];
-  return {
-    id: w.id,
-    type: w.type,
-    body: w.body,
-    reference: w.reference,
-    translation: w.translation,
-    reflection: w.reflection,
-  };
-}
-
 function DailyWordPage({ user, onNav }) {
   usePageTitle("Today's Word");
-  const [word, setWord] = useState(() => {
-    const day = Math.floor(Date.now() / 86400000);
-    return DAILY_WORDS[day % DAILY_WORDS.length];
-  });
-
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      const w = await fetchPublicDailyWord();
-      if (!active) return;
-      if (w) setWord(w);
-    })();
-    return () => { active = false; };
-  }, []);
+  const { word, loading, failed } = useDailyWord();
 
   return (
     <PageShell user={user} onNav={onNav}>
       <main className="page-main word-public">
-        <p className="page-kicker">Today's Word · {todayStr()}</p>
-        <span className="type-pill"><i></i>{word.type}</span>
-        <blockquote>{word.body}</blockquote>
-        <div className="word-meta">
-          <b>{word.reference}</b>
-          <span>· {word.translation}</span>
-        </div>
-        {word.reflection && (
-          <>
+        <p className="page-kicker">Daily Word{word && <> · {formatWordDate(word.date)}</>}</p>
+        {word ? <>
+          <span className="type-pill"><i></i>{word.type}</span>
+          <blockquote>{word.body}</blockquote>
+          <div className="word-meta">
+            <b>{word.reference}</b>
+            {word.translation && <span>· {word.translation}</span>}
+          </div>
+          {word.reflection && <>
             <div className="divider" />
             <p className="page-kicker">Reflect</p>
             <p className="page-lead" style={{ marginBottom: 0 }}>{word.reflection}</p>
-          </>
-        )}
+          </>}
+        </> : <DailyWordStatus loading={loading} failed={failed} />}
         <div className="faith-card" style={{ marginTop: 48, textAlign: 'center' }}>
           <p className="page-kicker">Daily Word</p>
           <h2 className="page-title" style={{ fontSize: 28, marginBottom: 14 }}>Get your daily word every morning.</h2>

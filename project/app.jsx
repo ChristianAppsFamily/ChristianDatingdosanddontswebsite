@@ -84,7 +84,7 @@ function loadJson(key, fallback) {
     const raw = localStorage.getItem(key);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
-    return parsed == null ? fallback : parsed;
+    return Array.isArray(parsed) ? parsed : fallback;
   } catch (e) {
     return fallback;
   }
@@ -111,7 +111,9 @@ function App() {
   const [authReady, setAuthReady] = useState(false);
   const [posts, setPosts] = useState([]);
   const [saved, setSaved] = useState([]);
+  const [savedWordDetails, setSavedWordDetails] = useState([]);
   const [entries, setEntries] = useState([]);
+  const [libraryOwner, setLibraryOwner] = useState(null);
   const [toast, setToast] = useState(null);
   const showTweaks = tweaksEnabled();
 
@@ -135,11 +137,15 @@ function App() {
   useEffect(() => {
     if (!user) {
       setSaved([]);
+      setSavedWordDetails([]);
       setEntries([]);
+      setLibraryOwner(null);
       return;
     }
     setSaved(loadJson(storageKey(user, 'saved'), []));
+    setSavedWordDetails(loadJson(storageKey(user, 'saved-word-details'), []));
     setEntries(loadJson(storageKey(user, 'entries'), []));
+    setLibraryOwner(user.id);
   }, [user?.id, user?.email, user?.name]);
 
   const reloadPosts = async (uid) => {
@@ -151,6 +157,7 @@ function App() {
   useEffect(() => {
     if (!isSupabaseConfigured() || !sb) { setAuthReady(true); return; }
     let active = true;
+    let authRequest = 0;
     let checkoutResult = null;
 
     (async () => {
@@ -181,6 +188,9 @@ function App() {
           window.history.replaceState({}, '', window.location.pathname);
           if (profile) checkoutResult = checkout;
         }
+      } catch (error) {
+        console.error('[auth] load profile', error);
+        if (active) setToast('Could not load your account. Try signing in again.');
       } finally {
         if (active) setAuthReady(true);
       }
@@ -192,7 +202,7 @@ function App() {
         // The Stripe webhook flips is_premium a few seconds after checkout. Poll for it.
         setToast('Finishing your trial setup…');
         for (let i = 0; i < 12 && active; i++) {
-          const p = await loadCurrentProfile();
+          const p = await loadCurrentProfile().catch(() => null);
           if (p?.is_premium) {
             if (active) {
               setUser(p);
@@ -209,12 +219,20 @@ function App() {
     // Keep work out of this callback's call stack (Supabase deadlocks if it awaits auth calls inline).
     const { data: authSub } = sb.auth.onAuthStateChange((_evt, session) => {
       if (!active) return;
+      const request = ++authRequest;
       setTimeout(async () => {
-        if (!active) return;
+        if (!active || request !== authRequest) return;
         if (session?.user) {
-          const p = await loadCurrentProfile();
-          if (p && active) setUser(p);
-          await reloadPosts(session.user.id);
+          try {
+            const p = await loadCurrentProfile();
+            if (p?.id === session.user.id && active && request === authRequest) {
+              setUser(p);
+              const posts = await dbFetchPosts(p.id);
+              if (posts && active && request === authRequest) setPosts(posts);
+            }
+          } catch (error) {
+            console.error('[auth] refresh profile', error);
+          }
         } else {
           setUser(null);
           setPosts([]);
@@ -222,7 +240,20 @@ function App() {
       }, 0);
     });
 
-    return () => { active = false; authSub?.subscription?.unsubscribe?.(); };
+    const refreshAccount = async () => {
+      try {
+        const profile = await loadCurrentProfile();
+        if (active && profile) setUser(current => current?.id === profile.id ? profile : current);
+      } catch (error) {
+        console.error('[auth] refresh profile', error);
+      }
+    };
+    window.addEventListener('focus', refreshAccount);
+    return () => {
+      active = false;
+      authSub?.subscription?.unsubscribe?.();
+      window.removeEventListener('focus', refreshAccount);
+    };
   }, []);
 
   const navigate = useAppCallback((to, opts = {}) => {
@@ -264,8 +295,9 @@ function App() {
 
   // Member screens need a signed-in member. Everyone else is sent to sign in.
   useEffect(() => {
-    if (!authReady || user) return;
-    if (GUARDED_ROUTES.includes(screen)) navigate('login', { replace: true });
+    if (!authReady) return;
+    if (!user && GUARDED_ROUTES.includes(screen)) navigate('login', { replace: true });
+    if (user && !user.stage && MEMBER_ROUTES.includes(screen)) navigate('onboarding', { replace: true });
   }, [authReady, user, screen, navigate]);
 
   useEffect(() => {
@@ -329,8 +361,8 @@ function App() {
     if (!isSupabaseConfigured()) throw new Error('Could not save your stage. Please try again soon.');
     const profile = await loadCurrentProfile();
     if (!profile) throw new Error('Sign in again to finish onboarding.');
-    await updateUserRow(profile.id, { stage });
-    setUser({ ...profile, stage });
+    const row = await updateUserRow(profile.id, { stage });
+    setUser({ ...profile, stage: row.stage });
     await reloadPosts(profile.id);
     navigate('dashboard');
   };
@@ -494,16 +526,26 @@ function App() {
   }, [user, isPro]);
 
   const onSaveWord = (w) => {
-    setSaved(s => {
-      const has = s.includes(w.reference);
-      const next = has ? s.filter(x => x !== w.reference) : [...s, w.reference];
-      if (user) saveJson(storageKey(user, 'saved'), next);
-      setToast(has ? 'Removed from your library' : 'Saved to your library');
-      return next;
-    });
+    if (!user || libraryOwner !== user.id) return;
+    const key = savedWordKey(w);
+    const has = saved.includes(key);
+    const next = has ? saved.filter(x => x !== key) : [...saved, key];
+    const remainingDetails = savedWordDetails.filter(word => savedWordKey(word) !== key);
+    const nextDetails = has ? remainingDetails : [...remainingDetails, w];
+    saveJson(storageKey(user, 'saved-word-details'), nextDetails);
+    saveJson(storageKey(user, 'saved'), next);
+    setSavedWordDetails(nextDetails);
+    setSaved(next);
+    setToast(has ? 'Removed from your library' : 'Saved to your library');
+  };
+
+  const onShareWord = async () => {
+    const message = await shareDailyWord();
+    if (message) setToast(message);
   };
 
   const onSaveEntry = (e) => {
+    if (!user || libraryOwner !== user.id) return;
     if (!requirePro('Journaling is part of Pro. Start your 7-day free trial.')) return;
     setEntries(x => {
       const next = [e, ...x];
@@ -514,6 +556,7 @@ function App() {
   };
 
   const activeUser = user ? { ...user, stage: user.stage || 'seeking' } : null;
+  const libraryReady = !!user && libraryOwner === user.id;
   const memberHandlers = {
     subscribe: handleSubscribe,
     react: handleReact,
@@ -549,7 +592,7 @@ function App() {
     // Member screens while the session loads (or while redirecting to sign in).
     view = <div style={{ minHeight: '100vh' }} aria-busy="true" />;
   } else if (screen === 'onboarding') {
-    view = <Onboarding onComplete={handleOnboardingComplete} onNav={navigate} />;
+    view = <Onboarding stage={user.stage} onComplete={handleOnboardingComplete} onNav={navigate} />;
   } else if (MEMBER_ROUTES.includes(screen)) {
     const route = screen === 'dashboard' || screen === 'table' ? 'table' : screen;
     view = (
@@ -559,20 +602,21 @@ function App() {
             user={activeUser}
             isPro={isPro}
             posts={posts}
-            saved={saved}
+            saved={libraryReady ? saved : []}
             onSave={onSaveWord}
+            onShare={onShareWord}
             h={memberHandlers}
             onNav={navigate}
           />
         )}
         {route === 'word' && (
-          <WordPage user={activeUser} isPro={isPro} saved={saved} onSave={onSaveWord} onNav={navigate} onSubscribe={handleSubscribe} />
+          <WordPage user={activeUser} isPro={isPro} saved={libraryReady ? saved : []} onSave={onSaveWord} onShare={onShareWord} onNav={navigate} onSubscribe={handleSubscribe} />
         )}
         {route === 'journal' && (
-          <JournalPage user={activeUser} isPro={isPro} entries={entries} onSaveEntry={onSaveEntry} onNav={navigate} onSubscribe={handleSubscribe} />
+          <JournalPage user={activeUser} isPro={isPro} entries={libraryReady ? entries : []} onSaveEntry={onSaveEntry} onNav={navigate} onSubscribe={handleSubscribe} />
         )}
         {route === 'library' && (
-          <LibraryPage isPro={isPro} saved={saved} entries={entries} onNav={navigate} onSubscribe={handleSubscribe} />
+          <LibraryPage isPro={isPro} saved={libraryReady ? saved : []} savedWordDetails={libraryReady ? savedWordDetails : []} entries={libraryReady ? entries : []} onNav={navigate} onSubscribe={handleSubscribe} />
         )}
       </AppShell>
     );

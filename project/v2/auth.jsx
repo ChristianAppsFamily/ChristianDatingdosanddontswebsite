@@ -8,6 +8,12 @@ function AuthPage({ mode, onComplete, onNav, onForgotPassword }) {
   const [error, setError] = useState(null);
   const [info, setInfo] = useState(null);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (!isForgot) isGoogleSignInEnabled().then(enabled => { if (active) setGoogleEnabled(enabled); });
+    return () => { active = false; };
+  }, [isForgot]);
   const set = k => e => setF({ ...f, [k]: e.target.value });
   const emailBad = tried && !/^\S+@\S+\.\S+$/.test(f.email);
 
@@ -30,8 +36,8 @@ function AuthPage({ mode, onComplete, onNav, onForgotPassword }) {
       }
       return;
     }
-    if (isSignup && f.password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    if (isSignup && f.password.length < MIN_PASSWORD_LENGTH) {
+      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
     setBusy(true);
@@ -83,7 +89,7 @@ function AuthPage({ mode, onComplete, onNav, onForgotPassword }) {
           <h1 className="display">{title}</h1>
           <p className="lead">{lead}</p>
 
-          {!isForgot && (
+          {!isForgot && googleEnabled && (
             <>
               <button type="button" className="btn btn-line btn-block" disabled={googleLoading || busy} onClick={handleGoogle} style={{ marginTop: 8 }}>
                 <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
@@ -142,8 +148,8 @@ function AuthPage({ mode, onComplete, onNav, onForgotPassword }) {
   );
 }
 
-function Onboarding({ onComplete, onNav }) {
-  const [sel, setSel] = useState(null);
+function Onboarding({ onComplete, onNav, stage }) {
+  const [sel, setSel] = useState(stage || null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const go = async () => {
@@ -167,7 +173,7 @@ function Onboarding({ onComplete, onNav }) {
       <header className="onb-top"><div className="wrap"><Brand onClick={() => onNav('landing')} /><div className="progress">Step 1 of 1 <i></i></div></div></header>
       <main className="onb-main">
         <div className="wrap"><div className="onb-inner rise">
-          <p className="mk-mark">One question</p>
+          <p className="mk-mark">{stage ? 'Your profile' : 'One question'}</p>
           <h1 className="display">Where are you right now?</h1>
           <p className="onb-lead">We'll match your Daily Word and Table to your stage. You can change this anytime.</p>
           {error && <p className="hint" role="alert" style={{ color: 'var(--error)', textAlign: 'center' }}>{error}</p>}
@@ -184,7 +190,8 @@ function Onboarding({ onComplete, onNav }) {
             })}
           </div>
           <div className="onb-foot">
-            <button className="btn btn-primary" style={{ minWidth: 240 }} disabled={!sel || busy} onClick={go}>{busy ? 'One moment…' : <>Continue <Icon name="arrow-right" /></>}</button>
+            <button className="btn btn-primary" style={{ minWidth: 240 }} disabled={!sel || busy} onClick={go}>{busy ? 'One moment…' : stage ? 'Save stage' : <>Continue <Icon name="arrow-right" /></>}</button>
+            {stage && <button className="btn btn-text" disabled={busy} onClick={() => onNav('dashboard')}>Cancel</button>}
             <p>Anonymous to other members. Only first name + city ever appear on the Table.</p>
           </div>
         </div></div>

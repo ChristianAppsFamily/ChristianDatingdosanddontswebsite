@@ -215,7 +215,7 @@ function AppBanner() {
     <div className="app-banner" role="region" aria-label="App download">
       <div className="wrap">
         <button className="icon-btn" aria-label="Dismiss" onClick={() => { try { localStorage.setItem(BANNER_KEY, '1'); } catch (e) {} setHidden(true); }}><Icon name="x" /></button>
-        <p><Icon name="smartphone" />Also on iOS. Get the free app.<span>App and community accounts are separate on purpose.</span></p>
+        <p><Icon name="smartphone" />Also on iOS. Get the free app.<span>Use your website account to sign in to the shared app.</span></p>
         <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer">Download</a>
       </div>
     </div>

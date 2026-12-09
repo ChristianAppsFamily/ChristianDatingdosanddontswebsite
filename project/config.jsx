@@ -34,6 +34,29 @@ if (isSupabaseConfigured() && typeof window !== 'undefined' && window.supabase) 
   }
 }
 
+const MIN_PASSWORD_LENGTH = 6;
+const PROFILE_COLUMNS = 'id,name,city,stage,is_premium,subscription_status,current_period_end,stripe_customer_id';
+const PROFILE_STAGES = ['seeking', 'dating', 'engaged', 'starting'];
+
+function normalizeStage(value) {
+  if (value === 'over') return 'starting';
+  return PROFILE_STAGES.includes(value) ? value : null;
+}
+
+async function isGoogleSignInEnabled() {
+  if (!sb) return false;
+  try {
+    const response = await fetch(new URL('/auth/v1/settings', CONFIG.SUPABASE_URL), {
+      headers: { apikey: CONFIG.SUPABASE_ANON_KEY },
+    });
+    if (!response.ok) return false;
+    const settings = await response.json();
+    return settings.external?.google === true;
+  } catch {
+    return false;
+  }
+}
+
 function timeAgo(input) {
   if (!input) return 'just now';
   const then = new Date(input).getTime();
@@ -54,9 +77,9 @@ function profileFromRow(row, authUser) {
   if (!row) return null;
   return {
     id: row.id,
-    name: row.name || 'You',
-    city: row.city || 'somewhere',
-    stage: row.stage || null,
+    name: row.name?.trim() || 'You',
+    city: row.city?.trim() || 'somewhere',
+    stage: normalizeStage(row.stage),
     is_premium: !!row.is_premium,
     subscription_status: row.subscription_status || null,
     current_period_end: row.current_period_end || null,
@@ -67,8 +90,8 @@ function profileFromRow(row, authUser) {
 
 async function fetchUserRow(userId) {
   if (!sb || !userId) return null;
-  const { data, error } = await sb.from('users').select('*').eq('id', userId).maybeSingle();
-  if (error) { console.error('[auth] fetchUserRow', error); return null; }
+  const { data, error } = await sb.from('users').select(PROFILE_COLUMNS).eq('id', userId).maybeSingle();
+  if (error) throw error;
   return data;
 }
 
@@ -77,7 +100,6 @@ function authErrorMessage(err) {
   if (/invalid login credentials/i.test(msg)) return 'Email or password is incorrect.';
   if (/email not confirmed/i.test(msg)) return 'Confirm your email first. Check your inbox for the link.';
   if (/user already registered/i.test(msg)) return 'An account with that email already exists. Sign in instead.';
-  if (/password/i.test(msg) && /least/i.test(msg)) return 'Password must be at least 6 characters.';
   if (/rate limit|too many/i.test(msg)) return 'Too many attempts. Wait a moment and try again.';
   return msg;
 }
@@ -113,7 +135,7 @@ async function resetPassword(email) {
 
 async function signOutUser() {
   if (!sb) return;
-  try { await sb.auth.signOut(); } catch (e) { console.error('[auth] signOut', e); }
+  try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { console.error('[auth] signOut', e); }
 }
 
 function getOAuthRedirectUrl() {
@@ -127,17 +149,6 @@ async function signInWithGoogle() {
     options: { redirectTo: getOAuthRedirectUrl() },
   });
   if (error) throw error;
-}
-
-async function upsertGoogleUser(user) {
-  if (!sb || !user?.id) return;
-  const md = user.user_metadata || {};
-  const name = md.full_name || md.name || user.email?.split('@')[0] || 'You';
-  const { error } = await sb.from('users').upsert(
-    { id: user.id, email: user.email, name },
-    { onConflict: 'id', ignoreDuplicates: true },
-  );
-  if (error) console.error('[auth] upsertGoogleUser', error);
 }
 
 function isOAuthCallbackUrl() {
@@ -155,15 +166,8 @@ async function handleOAuthCallback() {
   if (!sb) return null;
   const { data: { session }, error } = await sb.auth.getSession();
   if (error || !session?.user) return null;
-  const authUser = session.user;
-  await upsertGoogleUser(authUser);
-  const row = await fetchUserRow(authUser.id);
-  return {
-    user: authUser,
-    row,
-    profile: profileFromRow(row, authUser),
-    hasStage: !!row?.stage,
-  };
+  const profile = await loadCurrentProfile(session.user);
+  return { profile, hasStage: !!profile?.stage };
 }
 
 function clearOAuthUrlParams() {
@@ -171,25 +175,37 @@ function clearOAuthUrlParams() {
 }
 
 async function updateUserRow(userId, patch) {
-  if (!sb || !userId) return null;
-  const { data, error } = await sb.from('users').update(patch).eq('id', userId).select().maybeSingle();
-  if (error) { console.error('[auth] updateUserRow', error); return null; }
+  if (!sb || !userId) throw new Error('Sign in again to update your profile.');
+  const { data, error } = await sb.from('users').update(patch).eq('id', userId).select(PROFILE_COLUMNS).single();
+  if (error) throw error;
   return data;
 }
 
-async function loadCurrentProfile() {
+async function loadCurrentProfile(user) {
   if (!sb) return null;
-  const { data: { user } } = await sb.auth.getUser();
+  if (!user) {
+    const { data } = await sb.auth.getUser();
+    user = data.user;
+  }
   if (!user) return null;
+  const metadata = user.user_metadata || {};
   let row = await fetchUserRow(user.id);
   if (!row) {
-    const md = user.user_metadata || {};
-    await sb.from('users').upsert({
+    const name = metadata.name ?? metadata.first_name ?? metadata.full_name;
+    const { error } = await sb.from('users').upsert({
       id: user.id, email: user.email,
-      name: md.name || md.full_name || 'You',
-      city: md.city || 'somewhere',
-    }).select();
+      name: typeof name === 'string' && name.trim() || 'You',
+      city: typeof metadata.city === 'string' && metadata.city.trim() || 'somewhere',
+    }, { onConflict: 'id', ignoreDuplicates: true });
+    if (error) throw error;
     row = await fetchUserRow(user.id);
+  }
+  const signupStage = normalizeStage(metadata.stage);
+  if (row?.stage === null && signupStage) {
+    const { data, error } = await sb.from('users').update({ stage: signupStage })
+      .eq('id', user.id).is('stage', null).select(PROFILE_COLUMNS).maybeSingle();
+    if (error) throw error;
+    row = data || await fetchUserRow(user.id);
   }
   return profileFromRow(row, user);
 }
@@ -247,7 +263,6 @@ Object.assign(window, {
   signOutUser,
   getOAuthRedirectUrl,
   signInWithGoogle,
-  upsertGoogleUser,
   isOAuthCallbackUrl,
   handleOAuthCallback,
   clearOAuthUrlParams,

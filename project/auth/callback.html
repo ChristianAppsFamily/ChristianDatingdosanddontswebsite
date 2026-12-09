@@ -15,36 +15,114 @@
     padding: 24px; text-align: center;
   ">
     <span class="mono" style="width: 56px; height: 56px; font-size: 18px; border-radius: 28%; display: inline-flex; align-items: center; justify-content: center;">D&amp;D</span>
-    <p style="margin: 0; font-family: var(--font-ui); font-size: 16px; color: var(--text-2);">Signing you in…</p>
+    <p id="status" role="status" style="margin: 0; font-family: var(--font-ui); font-size: 16px; color: var(--text-2);">Signing you in…</p>
+    <form id="reset-form" hidden style="width: min(320px, 100%);">
+      <div class="field">
+        <label for="new-password">New password</label>
+        <input class="input" id="new-password" type="password" autocomplete="new-password" required />
+      </div>
+      <button class="btn btn-primary btn-block" type="submit">Save password</button>
+    </form>
+    <a id="next-link" hidden href="/login">Go to sign in</a>
   </div>
 
+  <script>
+    // Capture callback details before Supabase consumes the URL.
+    const callbackQuery = new URLSearchParams(window.location.search);
+    const callbackHash = new URLSearchParams(window.location.hash.slice(1));
+    const isRecovery = callbackQuery.get('reset') === '1' || callbackHash.get('type') === 'recovery';
+  </script>
   <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
   <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
   <script type="text/babel" src="../config.jsx"></script>
   <script type="text/babel">
-    (async () => {
-      if (!isSupabaseConfigured() || !sb) {
-        window.location.replace('/?screen=signup');
-        return;
+    const statusMessage = document.getElementById('status');
+    const form = document.getElementById('reset-form');
+    const nextLink = document.getElementById('next-link');
+
+    function callbackFailed() {
+      clearOAuthUrlParams();
+      statusMessage.textContent = isRecovery ? 'This reset link could not be used. Request a new link.' : 'Could not sign you in.';
+      if (isRecovery) {
+        nextLink.href = '/forgot';
+        nextLink.textContent = 'Request a new reset link';
       }
-      // Exchange PKCE / hash tokens if present
-      try {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('code')) {
-          await sb.auth.exchangeCodeForSession(window.location.href);
-        } else {
-          await sb.auth.getSession();
+      nextLink.hidden = false;
+    }
+
+    function showPasswordReset(userId) {
+      clearOAuthUrlParams();
+      statusMessage.textContent = 'Choose a new password for your account.';
+      form.hidden = false;
+      const password = document.getElementById('new-password');
+      const submit = form.querySelector('button');
+      password.minLength = MIN_PASSWORD_LENGTH;
+      password.focus();
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (password.value.length < MIN_PASSWORD_LENGTH) {
+          statusMessage.textContent = `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
+          return;
         }
-      } catch (e) {
-        console.error('[callback]', e);
+        submit.disabled = true;
+        try {
+          const { data: { user }, error: sessionError } = await sb.auth.getUser();
+          if (sessionError || user?.id !== userId) {
+            form.hidden = true;
+            callbackFailed();
+            return;
+          }
+          const { error } = await sb.auth.updateUser({ password: password.value });
+          if (error) throw error;
+          await signOutUser();
+          form.reset();
+          form.hidden = true;
+          statusMessage.textContent = 'Password updated. Sign in with your new password.';
+          nextLink.hidden = false;
+        } catch (error) {
+          statusMessage.textContent = authErrorMessage(error);
+        } finally {
+          submit.disabled = false;
+        }
+      });
+    }
+
+    (async () => {
+      try {
+        if (!sb || ['error', 'error_code'].some(key => callbackQuery.has(key) || callbackHash.has(key))) {
+          callbackFailed();
+          return;
+        }
+
+        let { data: { session }, error } = await sb.auth.getSession();
+        if (error) throw error;
+        const code = new URLSearchParams(window.location.search).get('code');
+        if (code) {
+          const exchange = await sb.auth.exchangeCodeForSession(code);
+          if (exchange.error) throw exchange.error;
+          session = exchange.data.session;
+        }
+
+        if (isRecovery) {
+          const token = callbackHash.get('access_token');
+          if (session && (callbackQuery.has('code') || (token && session.access_token === token))) {
+            showPasswordReset(session.user.id);
+          } else {
+            callbackFailed();
+          }
+          return;
+        }
+
+        const result = await handleOAuthCallback();
+        if (!result) {
+          callbackFailed();
+          return;
+        }
+        const next = result.hasStage ? '/dashboard' : '/onboarding';
+        window.location.replace(next + '?oauth=1');
+      } catch {
+        callbackFailed();
       }
-      const result = await handleOAuthCallback();
-      if (!result) {
-        window.location.replace('/login');
-        return;
-      }
-      const next = result.hasStage ? 'dashboard' : 'onboarding';
-      window.location.replace('/' + (next === 'dashboard' ? 'dashboard' : 'onboarding') + '?oauth=1');
     })();
   </script>
 </body>
