@@ -1,6 +1,7 @@
 /* member.jsx — authenticated experience */
 function AppShell({ user, route, onNav, children }) {
   const [menu, setMenu] = useState(false);
+  const checklist = useSharedChecklist(user.id, route === 'checklist');
   useEffect(() => {
     if (!menu) return;
     const h = () => setMenu(false);
@@ -9,6 +10,7 @@ function AppShell({ user, route, onNav, children }) {
     return () => { window.removeEventListener('click', h); window.removeEventListener('keydown', k); };
   }, [menu]);
   const tabs = [['table', 'The Table', 'users'], ['word', 'Daily Word', 'book-open'], ['library', 'Library', 'library']];
+  if (checklist.data) tabs.splice(2, 0, ['checklist', 'Do’s & Don’ts', 'check']);
   const cur = route === 'journal' ? 'word' : route;
   return (
     <div className="app-body">
@@ -35,7 +37,8 @@ function AppShell({ user, route, onNav, children }) {
         </div>
       </header>
       {children}
-      <nav className="tabbar" aria-label="Primary">
+      {route === 'checklist' && <ChecklistPage stage={user.stage} accountId={user.id} checklist={checklist} />}
+      <nav className={'tabbar' + (checklist.data ? ' tabbar-four' : '')} aria-label="Primary">
         {tabs.map(([id, l, ic]) => <button key={id} aria-current={cur === id ? 'page' : undefined} onClick={() => onNav(id)}><Icon name={ic} />{l}</button>)}
       </nav>
     </div>

@@ -17,11 +17,35 @@
 .app-top .wordmark{display:none}
 .app-tabs{display:none}
 .tabbar{display:grid;grid-template-columns:repeat(3,1fr);position:fixed;left:0;right:0;bottom:0;z-index:60;background:rgba(255,251,247,.94);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+.tabbar.tabbar-four{grid-template-columns:repeat(4,minmax(0,1fr))}
 .tabbar button{height:54px;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11.5px;font-weight:700;color:var(--text-3);cursor:pointer;border-radius:12px}
 .tabbar .icon{font-size:22px}
 .tabbar button[aria-current="page"]{color:var(--ink-900)}
 .tabbar button[aria-current="page"] .icon{color:var(--accent)}
 .app-body{padding-bottom:96px}
+}
+
+/* Do’s & Don’ts */
+.checklist-page{width:min(100% - 32px,640px);margin:0 auto;padding:clamp(28px,5vw,64px) 0 48px}
+.checklist-page h1{margin:0 0 24px}
+.checklist-progress{margin-bottom:24px}
+.checklist-progress div,.checklist-row,.checklist-add div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.checklist-progress progress{width:100%;height:12px;margin-top:8px;accent-color:var(--accent)}
+.checklist-kinds{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.checklist-list{list-style:none;padding:0;margin:0;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface)}
+.checklist-row{padding:8px 14px;min-height:48px}
+.checklist-row + .checklist-row{border-top:1px solid var(--line)}
+.checklist-row label{display:flex;align-items:center;gap:12px;flex:1;min-height:40px;cursor:pointer;overflow-wrap:anywhere}
+.checklist-row input[type="checkbox"]{width:19px;height:19px;flex:0 0 auto;accent-color:var(--ink-900)}
+.checklist-row .btn{flex-shrink:0}
+.checklist-add{margin:20px 0}
+.checklist-add label{display:block;margin-bottom:8px;font-weight:700}
+.checklist-add input{min-width:0;flex:1}
+.checklist-add button{flex-shrink:0}
+.checklist-suggestions,.checklist-group{margin-top:24px}
+.checklist-group h3{margin-bottom:8px}
+@media (min-width:761px) and (max-width:960px){
+  .app-tab{padding-inline:9px;gap:5px;font-size:13px}
 }
 
 /* The Table */

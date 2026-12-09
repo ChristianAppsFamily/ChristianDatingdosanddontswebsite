@@ -6,7 +6,7 @@ const DEFAULT_TWEAKS = /*EDITMODE-BEGIN*/{
   "startScreen": "landing"
 }/*EDITMODE-END*/;
 
-const MEMBER_ROUTES = ['dashboard', 'table', 'word', 'journal', 'library'];
+const MEMBER_ROUTES = ['dashboard', 'table', 'word', 'journal', 'library', 'checklist'];
 const GUARDED_ROUTES = [...MEMBER_ROUTES, 'onboarding'];
 
 const SCREEN_PATHS = {
@@ -20,6 +20,7 @@ const SCREEN_PATHS = {
   word: '/word',
   journal: '/journal',
   library: '/library',
+  checklist: '/checklist',
   'daily-word': '/daily-word',
   'our-story': '/our-story',
   'what-we-believe': '/what-we-believe',
@@ -39,6 +40,7 @@ const PATH_TO_SCREEN = {
   '/word': 'word',
   '/journal': 'journal',
   '/library': 'library',
+  '/checklist': 'checklist',
   '/daily-word': 'daily-word',
   '/our-story': 'our-story',
   '/what-we-believe': 'what-we-believe',
@@ -596,7 +598,7 @@ function App() {
   } else if (MEMBER_ROUTES.includes(screen)) {
     const route = screen === 'dashboard' || screen === 'table' ? 'table' : screen;
     view = (
-      <AppShell user={activeUser} route={route} onNav={navigate}>
+      <AppShell key={activeUser.id} user={activeUser} route={route} onNav={navigate}>
         {route === 'table' && (
           <TablePage
             user={activeUser}
