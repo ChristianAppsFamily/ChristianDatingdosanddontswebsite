@@ -102,7 +102,7 @@ function AppCard() {
   );
 }
 
-function TablePage({ user, isPro, posts, saved, onSave, onShare, h, onNav }) {
+function TablePage({ user, isPro, posts, postsStatus = 'idle', saved, libraryStatus = 'ready', onSave, onShare, h, onNav }) {
   const [filter, setFilter] = useState('all');
   const { word, loading, failed } = useDailyWord();
   const list = filter === 'all'
@@ -110,6 +110,8 @@ function TablePage({ user, isPro, posts, saved, onSave, onShare, h, onNav }) {
     : filter === 'word'
       ? posts.filter(p => p.daily_word_id || p.category === 'word')
       : posts.filter(p => p.stage === filter);
+  const feedLoading = postsStatus === 'loading' || postsStatus === 'idle';
+  const wordSaved = word && libraryStatus !== 'loading' && saved.includes(savedWordKey(word));
   return (
     <main className="tbl" data-screen-label={isPro ? '04 The Table (Pro)' : '04 The Table (free member)'}>
       <div className="wrap">
@@ -124,7 +126,7 @@ function TablePage({ user, isPro, posts, saved, onSave, onShare, h, onNav }) {
           <div className="tbl-word">{word
             ? <WordCard
                 word={word}
-                saved={saved.includes(savedWordKey(word))}
+                saved={!!wordSaved}
                 onSave={() => onSave(word)}
                 onOpen={() => onNav('word')}
                 onShare={onShare}
@@ -145,15 +147,20 @@ function TablePage({ user, isPro, posts, saved, onSave, onShare, h, onNav }) {
               : <UpgradeCard onSubscribe={h.subscribe} trialUsed={!!user.subscription_status} />}
             <div className="feed-wrap">
               <div className="feed">
+                {feedLoading && posts.length === 0 && (
+                  <p className="hint" role="status">Loading The Table…</p>
+                )}
                 {list.map(p => (
                   <div key={p.id}>
                     <PostItem post={p} locked={!isPro} onReact={h.react} onReply={h.reply} onReplyReact={h.replyReact} />
                   </div>
                 ))}
-                {list.length === 0 && (
-                  posts.length === 0
-                    ? <div className="empty"><Icon name="message-circle" /><h3>The Table is just getting started.</h3><p>{isPro ? 'Be the first to share a prayer or a praise.' : 'Posts from members will appear here.'}</p></div>
-                    : <div className="empty"><Icon name="message-circle" /><h3>Nothing in this filter yet.</h3><p>Try another filter, or check back soon.</p></div>
+                {!feedLoading && list.length === 0 && (
+                  postsStatus === 'error'
+                    ? <div className="empty"><Icon name="message-circle" /><h3>Could not load The Table.</h3><p>Try refreshing the page.</p></div>
+                    : posts.length === 0
+                      ? <div className="empty"><Icon name="message-circle" /><h3>The Table is just getting started.</h3><p>{isPro ? 'Be the first to share a prayer or a praise.' : 'Posts from members will appear here.'}</p></div>
+                      : <div className="empty"><Icon name="message-circle" /><h3>Nothing in this filter yet.</h3><p>Try another filter, or check back soon.</p></div>
                 )}
               </div>
             </div>
@@ -170,11 +177,18 @@ function TablePage({ user, isPro, posts, saved, onSave, onShare, h, onNav }) {
   );
 }
 
-function WordPage({ user, isPro, posts, saved, onSave, onShare, onNav, onSubscribe, onComment }) {
+function authorByline(name, stage, time) {
+  const stageLabel = (STAGES[stage] || {}).label;
+  const who = [name, stageLabel].filter(Boolean).join(' · ');
+  return time ? `${who} · ${time}` : who;
+}
+
+function WordPage({ user, isPro, posts, postsStatus = 'idle', saved, libraryStatus = 'ready', onSave, onShare, onNav, onSubscribe, onComment }) {
   const { word, loading, failed } = useDailyWord();
   const [comment, setComment] = useState('');
-  const isSaved = word && saved.includes(savedWordKey(word));
+  const isSaved = word && libraryStatus !== 'loading' && saved.includes(savedWordKey(word));
   const thread = word ? posts.filter(p => p.daily_word_id === word.id) : [];
+  const commentsLoading = postsStatus === 'loading' || postsStatus === 'idle';
   const submitComment = () => {
     const body = comment.trim();
     if (!word || !body || !onComment) return;
@@ -194,7 +208,7 @@ function WordPage({ user, isPro, posts, saved, onSave, onShare, onNav, onSubscri
             </div>
             {word.reflection && <p className="reader-refl">{word.reflection}</p>}
             <div className="reader-acts">
-              <button className="ghost" aria-pressed={isSaved} onClick={() => onSave(word)}><Icon name="bookmark" />{isSaved ? 'Saved' : 'Save'}</button>
+              <button className="ghost" aria-pressed={!!isSaved} onClick={() => onSave(word)}><Icon name="bookmark" />{isSaved ? 'Saved' : 'Save'}</button>
               <button className="ghost" onClick={onShare}><Icon name="share" />Share</button>
               <button className="ghost" onClick={() => onNav('journal', { word })}><Icon name="pen-line" />Reflect in Journal</button>
             </div>
@@ -202,10 +216,11 @@ function WordPage({ user, isPro, posts, saved, onSave, onShare, onNav, onSubscri
               <h2>Discussion</h2>
               <p className="hint">Comments also appear in The Table under Daily Word.</p>
               <div className="word-comment-list">
-                {thread.length === 0 && <p className="hint">Be the first to leave a word of encouragement.</p>}
+                {commentsLoading && thread.length === 0 && <p className="hint" role="status">Loading comments…</p>}
+                {!commentsLoading && thread.length === 0 && <p className="hint">Be the first to leave a word of encouragement.</p>}
                 {thread.map(p => (
                   <article key={p.id} className="word-comment">
-                    <header><b>{p.name}</b>{p.location ? ` · ${p.location}` : ''} · {p.time}</header>
+                    <header>{authorByline(p.name, p.stage, p.time)}</header>
                     <p>{p.body}</p>
                   </article>
                 ))}
@@ -222,12 +237,101 @@ function WordPage({ user, isPro, posts, saved, onSave, onShare, onNav, onSubscri
   );
 }
 
-function JournalPage({ user, entries, journalContext, onSaveEntry, onNav }) {
+function formatEntryDate(value) {
+  if (isIsoDate(value)) return formatWordDate(value);
+  return value || todayStr();
+}
+
+function JournalPage({
+  user,
+  entries,
+  drafts = [],
+  libraryStatus = 'ready',
+  journalContext,
+  onSaveEntry,
+  onDeleteEntry,
+  onDismissDraft,
+  onNav,
+}) {
   const [text, setText] = useState('');
+  const [editingId, setEditingId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const s = STAGES[user.stage];
   const word = journalContext?.word || null;
   const q = word?.reflection || WEEKLY_PROMPTS[user.stage].question;
   const source = word ? 'daily_word' : 'weekly';
+  const loading = libraryStatus === 'loading' || libraryStatus === 'idle';
+
+  const beginEdit = (entry) => {
+    setEditingId(entry.id);
+    setText(entry.text || '');
+    setError('');
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setText('');
+    setError('');
+  };
+
+  const save = async () => {
+    const body = text.trim();
+    if (!body || saving) return;
+    setSaving(true);
+    setError('');
+    const payload = {
+      id: editingId,
+      q,
+      text: body,
+      date: utcDateString(),
+      daily_word_id: word?.id || null,
+      source,
+    };
+    const res = await onSaveEntry(payload);
+    setSaving(false);
+    if (!res?.ok) {
+      setError(res?.error?.message || 'Could not save that entry. Your writing is still here.');
+      return;
+    }
+    setText('');
+    setEditingId(null);
+  };
+
+  const remove = async (entry) => {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    const res = await onDeleteEntry(entry);
+    setSaving(false);
+    if (!res?.ok) {
+      setError(res?.error?.message || 'Could not delete that entry.');
+      return;
+    }
+    if (editingId === entry.id) cancelEdit();
+  };
+
+  const saveDraft = async (draft) => {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    const res = await onSaveEntry({
+      ...draft,
+      id: null,
+      date: utcDateString(),
+      text: draft.text,
+      q: draft.q || q,
+      source: draft.source || source,
+      daily_word_id: draft.daily_word_id || word?.id || null,
+    });
+    setSaving(false);
+    if (!res?.ok) {
+      setError(res?.error?.message || 'Could not save that draft.');
+      return;
+    }
+    onDismissDraft?.(draft.id);
+  };
+
   return (
     <main className="journal" data-screen-label="07 Journal">
       <div className="wrap"><div className="journal-col rise">
@@ -242,26 +346,29 @@ function JournalPage({ user, entries, journalContext, onSaveEntry, onNav }) {
         <h1 className="display">{q}</h1>
         <div className="sheet">
           <label htmlFor="j-text" className="sr-only">Your journal entry</label>
-          <textarea id="j-text" value={text} onChange={e => setText(e.target.value)} placeholder="Start writing…" />
+          <textarea
+            id="j-text"
+            value={text}
+            onChange={e => setText(e.target.value)}
+            placeholder="Start writing…"
+            disabled={saving || loading}
+          />
           <div className="sheet-foot">
             <span>{text.trim() ? text.trim().split(/\s+/).length + ' words' : todayStr()}</span>
-            <button
-              className="btn btn-primary btn-sm"
-              disabled={!text.trim()}
-              onClick={() => {
-                onSaveEntry({
-                  q,
-                  text: text.trim(),
-                  date: todayStr(),
-                  daily_word_id: word?.id || null,
-                  source,
-                });
-                setText('');
-              }}
-            >
-              Save entry
-            </button>
+            <div className="sheet-actions">
+              {editingId && (
+                <button type="button" className="btn btn-line btn-sm" disabled={saving} onClick={cancelEdit}>Cancel</button>
+              )}
+              <button
+                className="btn btn-primary btn-sm"
+                disabled={!text.trim() || saving || loading}
+                onClick={save}
+              >
+                {saving ? 'Saving…' : editingId ? 'Update entry' : 'Save entry'}
+              </button>
+            </div>
           </div>
+          {error && <p className="hint journal-error" role="alert">{error}</p>}
         </div>
         {!word && (
           <section className="prompt-card" style={{ marginTop: 28 }}>
@@ -270,24 +377,56 @@ function JournalPage({ user, entries, journalContext, onSaveEntry, onNav }) {
             <button className="btn btn-line btn-sm" onClick={() => onNav('word')}>Open Daily Word</button>
           </section>
         )}
-        {entries.length > 0 && (
-          <section className="entries" aria-label="Your journal entries">
-            <h2>Your entries</h2>
-            {entries.map((e, i) => (
-              <div className="entry" key={e.id || i}>
-                <time>{e.date}{e.source === 'daily_word' ? ' · Daily Word' : ' · Weekly'}</time>
-                <p>{e.text}</p>
-                <q>{e.q}</q>
+        {loading && (
+          <p className="hint" role="status" style={{ marginTop: 28 }}>Loading your journal…</p>
+        )}
+        {!loading && drafts.length > 0 && (
+          <section className="entries" aria-label="Recoverable journal drafts">
+            <h2>On this device</h2>
+            <p className="hint">These drafts were kept locally and still need to be saved to your account.</p>
+            {drafts.map((draft) => (
+              <div className="entry" key={draft.id}>
+                <time>{formatEntryDate(draft.date)} · Draft</time>
+                <p>{draft.text}</p>
+                <q>{draft.q}</q>
+                <div className="entry-actions">
+                  <button type="button" className="btn btn-line btn-sm" disabled={saving} onClick={() => saveDraft(draft)}>Save to account</button>
+                  <button type="button" className="btn btn-line btn-sm" disabled={saving} onClick={() => beginEdit(draft)}>Edit</button>
+                  <button type="button" className="btn btn-line btn-sm" disabled={saving} onClick={() => onDismissDraft?.(draft.id)}>Dismiss</button>
+                </div>
               </div>
             ))}
           </section>
+        )}
+        {!loading && entries.length > 0 && (
+          <section className="entries" aria-label="Your journal entries">
+            <h2>Your entries</h2>
+            {entries.map((e) => (
+              <div className="entry" key={e.id}>
+                <time>{formatEntryDate(e.date)}{e.source === 'daily_word' ? ' · Daily Word' : ' · Weekly'}</time>
+                <p>{e.text}</p>
+                <q>{e.q}</q>
+                <div className="entry-actions">
+                  <button type="button" className="btn btn-line btn-sm" disabled={saving} onClick={() => beginEdit(e)}>Edit</button>
+                  <button type="button" className="btn btn-line btn-sm" disabled={saving} onClick={() => remove(e)}>Delete</button>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+        {!loading && libraryStatus === 'error' && entries.length === 0 && drafts.length === 0 && (
+          <p className="hint" role="status">Could not load your journal right now. Try refreshing.</p>
+        )}
+        {!loading && libraryStatus === 'ready' && entries.length === 0 && drafts.length === 0 && (
+          <p className="hint">No entries yet. Write above and tap Save entry.</p>
         )}
       </div></div>
     </main>
   );
 }
 
-function LibraryPage({ saved, savedWordDetails, entries, onNav }) {
+function LibraryPage({ saved, savedWordDetails, entries, libraryStatus = 'ready', onNav }) {
+  const loading = libraryStatus === 'loading' || libraryStatus === 'idle';
   const words = saved.map(key => savedWordDetails.find(w => w && savedWordKey(w) === key)
     || DAILY_WORDS.find(w => w.reference === key)).filter(Boolean);
   const linked = (word) => entries.filter(e => e.daily_word_id && word.id && e.daily_word_id === word.id);
@@ -296,16 +435,19 @@ function LibraryPage({ saved, savedWordDetails, entries, onNav }) {
       <div className="wrap">
         <h1 className="display">Library</h1>
         <p className="hint">Saved Daily Words and journal entries connected to them. Write in Journal.</p>
-        {words.length ? (
+        {loading && (
+          <p className="hint" role="status">Loading your library…</p>
+        )}
+        {!loading && words.length > 0 && (
           <div className="lib-list">
             {words.map(w => (
               <article className="lib-item" key={savedWordKey(w)}>
                 <span className="type">{w.type}</span>
                 <blockquote>{w.body}</blockquote>
                 <div className="row"><p className="word-ref"><b>{w.reference}</b>{w.translation}</p></div>
-                {linked(w).map((e, i) => (
-                  <div className="entry" key={e.id || i} style={{ marginTop: 12 }}>
-                    <time>{e.date} · Journal</time>
+                {linked(w).map((e) => (
+                  <div className="entry" key={e.id} style={{ marginTop: 12 }}>
+                    <time>{formatEntryDate(e.date)} · Journal</time>
                     <p>{e.text}</p>
                     <q>{e.q}</q>
                   </div>
@@ -313,7 +455,18 @@ function LibraryPage({ saved, savedWordDetails, entries, onNav }) {
               </article>
             ))}
           </div>
-        ) : (
+        )}
+        {!loading && libraryStatus === 'error' && words.length === 0 && (
+          <div className="empty lib-empty">
+            <Icon name="bookmark" />
+            <h3>Could not load your library.</h3>
+            <p>Try refreshing the page.</p>
+            <button className="btn btn-line btn-sm" style={{ marginTop: 18 }} onClick={() => onNav('journal')}>
+              <Icon name="pen-line" />Open Journal
+            </button>
+          </div>
+        )}
+        {!loading && libraryStatus === 'ready' && words.length === 0 && (
           <div className="empty lib-empty">
             <Icon name="bookmark" />
             <h3>Nothing saved yet.</h3>

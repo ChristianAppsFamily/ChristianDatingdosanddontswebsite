@@ -350,33 +350,64 @@ async function dbFetchDailyWord() {
   return data;
 }
 
+const dailyWordShare = {
+  word: null,
+  loading: true,
+  failed: false,
+  request: 0,
+  listeners: new Set(),
+};
+
+function publishDailyWord(next) {
+  Object.assign(dailyWordShare, next);
+  dailyWordShare.listeners.forEach((listener) => listener({
+    word: dailyWordShare.word,
+    loading: dailyWordShare.loading,
+    failed: dailyWordShare.failed,
+  }));
+}
+
+async function loadSharedDailyWord(force = false) {
+  if (dailyWordShare.loading && dailyWordShare.request && !force) return;
+  const request = ++dailyWordShare.request;
+  publishDailyWord({ loading: true, failed: false });
+  try {
+    const word = await dbFetchDailyWord();
+    if (request !== dailyWordShare.request) return;
+    publishDailyWord({ word, loading: false, failed: false });
+  } catch (error) {
+    console.error('[data] dbFetchDailyWord', error);
+    if (request !== dailyWordShare.request) return;
+    publishDailyWord({ loading: false, failed: true });
+  }
+}
+
 function useDailyWord() {
-  const [state, setState] = React.useState({ word: null, loading: true, failed: false });
+  const [state, setState] = React.useState({
+    word: dailyWordShare.word,
+    loading: dailyWordShare.loading,
+    failed: dailyWordShare.failed,
+  });
   React.useEffect(() => {
     const dayLength = 86_400_000;
     let timer;
-    let request = 0;
-    let mounted = true;
-    const load = async () => {
-      const current = ++request;
+    const listener = (next) => setState(next);
+    dailyWordShare.listeners.add(listener);
+    loadSharedDailyWord(!dailyWordShare.word);
+    const schedule = () => {
       clearTimeout(timer);
-      timer = setTimeout(load, dayLength - Date.now() % dayLength);
-      try {
-        const word = await dbFetchDailyWord();
-        if (mounted && current === request) setState({ word, loading: false, failed: false });
-      } catch (error) {
-        console.error('[data] dbFetchDailyWord', error);
-        if (mounted && current === request) {
-          setState(previous => ({ ...previous, loading: false, failed: true }));
-        }
-      }
+      timer = setTimeout(() => {
+        loadSharedDailyWord(true);
+        schedule();
+      }, dayLength - Date.now() % dayLength);
     };
-    load();
-    window.addEventListener('focus', load);
+    schedule();
+    const onFocus = () => loadSharedDailyWord(true);
+    window.addEventListener('focus', onFocus);
     return () => {
-      mounted = false;
+      dailyWordShare.listeners.delete(listener);
       clearTimeout(timer);
-      window.removeEventListener('focus', load);
+      window.removeEventListener('focus', onFocus);
     };
   }, []);
   return state;
@@ -447,6 +478,32 @@ async function dbToggleSavedWord({ userId, word, saved }) {
   return { ok: true };
 }
 
+function utcDateString(d = new Date()) {
+  return d.toISOString().slice(0, 10);
+}
+
+function isIsoDate(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+function isUuid(value) {
+  return typeof value === 'string'
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function mapJournalRow(row) {
+  return {
+    id: row.id,
+    q: row.prompt_text,
+    text: row.body,
+    date: row.entry_date || (row.created_at || '').slice(0, 10),
+    daily_word_id: row.daily_word_id || null,
+    source: row.source || (row.daily_word_id ? 'daily_word' : 'weekly'),
+    prompt_id: row.prompt_id || null,
+    confirmed: true,
+  };
+}
+
 async function dbFetchJournalEntries(userId) {
   if (!sb || !userId) return null;
   const { data, error } = await sb
@@ -455,33 +512,76 @@ async function dbFetchJournalEntries(userId) {
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
   if (error) { console.error('[data] dbFetchJournalEntries', error); return null; }
-  return (data || []).map((row) => ({
-    id: row.id,
-    q: row.prompt_text,
-    text: row.body,
-    date: row.entry_date || (row.created_at || '').slice(0, 10),
-    daily_word_id: row.daily_word_id || null,
-    source: row.source || (row.daily_word_id ? 'daily_word' : 'weekly'),
-    prompt_id: row.prompt_id || null,
-  }));
+  return (data || []).map(mapJournalRow);
 }
 
-async function dbSaveJournalEntry({ userId, promptText, body, dailyWordId = null, promptId = null, source = 'weekly', entryDate = null, id = null }) {
-  if (!sb || !userId) return { ok: false };
-  if (id) {
-    const { error } = await sb.from('reflections').update({ body, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', userId);
-    if (error) { console.error('[data] dbSaveJournalEntry update', error); return { ok: false, error }; }
-    return { ok: true, id };
+async function dbSaveJournalEntry({
+  userId,
+  promptText,
+  body,
+  dailyWordId = null,
+  promptId = null,
+  source = 'weekly',
+  entryDate = null,
+  id = null,
+}) {
+  if (!sb || !userId) return { ok: false, error: { message: 'Sign in to save your journal.' } };
+  const trimmed = String(body || '').trim();
+  if (!trimmed) return { ok: false, error: { message: 'Write something before saving.' } };
+  if (trimmed.length > 20000) {
+    return { ok: false, error: { message: 'That entry is too long. Shorten it a little and try again.' } };
   }
-  const { data, error } = await sb.from('reflections').insert({
-    prompt_text: promptText,
-    body,
-    daily_word_id: dailyWordId,
-    prompt_id: promptId,
+
+  // Updates must return a row; zero-row success means the entry was missing or not owned.
+  if (id) {
+    if (!isUuid(id)) return { ok: false, error: { message: 'This draft has not been saved to your account yet.' } };
+    const patch = {
+      body: trimmed,
+      updated_at: new Date().toISOString(),
+    };
+    if (promptText) patch.prompt_text = promptText;
+    const { data, error } = await sb
+      .from('reflections')
+      .update(patch)
+      .eq('id', id)
+      .eq('user_id', userId)
+      .select('id,prompt_id,daily_word_id,prompt_text,body,entry_date,source,created_at,updated_at')
+      .maybeSingle();
+    if (error) { console.error('[data] dbSaveJournalEntry update', error); return { ok: false, error }; }
+    if (!data) return { ok: false, error: { message: 'Could not update that entry.' } };
+    return { ok: true, entry: mapJournalRow(data) };
+  }
+
+  // Let Postgres use its UTC default when the client has no ISO calendar date.
+  const row = {
+    prompt_text: promptText || 'Reflection',
+    body: trimmed,
+    daily_word_id: dailyWordId || null,
+    prompt_id: promptId || null,
     source: source || (dailyWordId ? 'daily_word' : 'weekly'),
-    entry_date: entryDate || new Date().toISOString().slice(0, 10),
-  }).select('id').single();
+  };
+  if (isIsoDate(entryDate)) row.entry_date = entryDate;
+
+  const { data, error } = await sb
+    .from('reflections')
+    .insert(row)
+    .select('id,prompt_id,daily_word_id,prompt_text,body,entry_date,source,created_at,updated_at')
+    .single();
   if (error) { console.error('[data] dbSaveJournalEntry insert', error); return { ok: false, error }; }
+  return { ok: true, entry: mapJournalRow(data) };
+}
+
+async function dbDeleteJournalEntry({ userId, id }) {
+  if (!sb || !userId || !isUuid(id)) return { ok: false, error: { message: 'Could not delete that entry.' } };
+  const { data, error } = await sb
+    .from('reflections')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select('id')
+    .maybeSingle();
+  if (error) { console.error('[data] dbDeleteJournalEntry', error); return { ok: false, error }; }
+  if (!data) return { ok: false, error: { message: 'Could not delete that entry.' } };
   return { ok: true, id: data.id };
 }
 
@@ -499,47 +599,70 @@ async function dbFetchWeeklyPrompt(stage) {
   return WEEKLY_PROMPTS[stage] ? { question: WEEKLY_PROMPTS[stage].question, id: null, stage } : null;
 }
 
+function readLocalJournalBackup(user) {
+  if (!user?.id) return [];
+  try {
+    const raw = localStorage.getItem(`cddd:entries:${user.id}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((entry) => entry && String(entry.text || '').trim())
+      .map((entry, index) => ({
+        id: entry.id || `local-${user.id}-${index}`,
+        q: entry.q || 'Reflection',
+        text: String(entry.text).trim(),
+        date: entry.date || null,
+        daily_word_id: entry.daily_word_id || null,
+        source: entry.source || (entry.daily_word_id ? 'daily_word' : 'weekly'),
+        prompt_id: entry.prompt_id || null,
+        confirmed: false,
+      }));
+  } catch (e) {
+    console.error('[data] readLocalJournalBackup', e);
+    return [];
+  }
+}
+
+function mergeJournalLists(cloudEntries, localBackup) {
+  const confirmed = Array.isArray(cloudEntries) ? cloudEntries.map((entry) => ({ ...entry, confirmed: true })) : [];
+  const confirmedIds = new Set(confirmed.map((entry) => entry.id).filter(isUuid));
+  const drafts = (localBackup || []).filter((entry) => {
+    if (!entry?.text) return false;
+    if (isUuid(entry.id) && confirmedIds.has(entry.id)) return false;
+    // Already represented by an identical confirmed cloud row.
+    return !confirmed.some((cloud) => (
+      cloud.text === entry.text
+      && cloud.q === entry.q
+      && (!entry.daily_word_id || cloud.daily_word_id === entry.daily_word_id)
+    ));
+  });
+  return { entries: confirmed, drafts };
+}
+
 async function migrateLocalLibraryToCloud(user) {
-  if (!sb || !user?.id) return { saved: false, entries: false };
-  const savedKey = `cddd:saved:${user.id}`;
+  if (!sb || !user?.id) return { saved: false, drafts: readLocalJournalBackup(user) };
   const detailsKey = `cddd:saved-word-details:${user.id}`;
-  const entriesKey = `cddd:entries:${user.id}`;
   let savedMigrated = false;
-  let entriesMigrated = false;
   try {
     const details = JSON.parse(localStorage.getItem(detailsKey) || '[]');
     if (Array.isArray(details) && details.length) {
+      let allOk = true;
       for (const word of details) {
         if (!word?.id) continue;
-        await sb.from('saved_words').upsert({ user_id: user.id, word_id: word.id }, { onConflict: 'user_id,word_id' });
+        const { error } = await sb
+          .from('saved_words')
+          .upsert({ user_id: user.id, word_id: word.id }, { onConflict: 'user_id,word_id' });
+        if (error) {
+          allOk = false;
+          console.error('[data] migrate saved', error);
+        }
       }
-      savedMigrated = true;
+      savedMigrated = allOk;
     }
   } catch (e) { console.error('[data] migrate saved', e); }
-  try {
-    const entries = JSON.parse(localStorage.getItem(entriesKey) || '[]');
-    if (Array.isArray(entries) && entries.length) {
-      const existing = await dbFetchJournalEntries(user.id);
-      if (existing) {
-        for (const entry of entries) {
-          const already = existing.some((e) => e.q === entry.q && e.text === entry.text && e.date === entry.date);
-          if (already || !entry.text) continue;
-          await dbSaveJournalEntry({
-            userId: user.id,
-            promptText: entry.q || 'Reflection',
-            body: entry.text,
-            entryDate: entry.date || new Date().toISOString().slice(0, 10),
-            source: entry.daily_word_id ? 'daily_word' : 'weekly',
-            dailyWordId: entry.daily_word_id || null,
-          });
-        }
-        entriesMigrated = true;
-      }
-    }
-  } catch (e) { console.error('[data] migrate entries', e); }
-  // Keep local keys as a backup; cloud becomes source of truth when fetches succeed.
-  void savedKey;
-  return { saved: savedMigrated, entries: entriesMigrated };
+  // Do not auto-insert journal backups: legacy dates are often display strings and would fail
+  // or create duplicates. Keep them as recoverable drafts until the member confirms a save.
+  return { saved: savedMigrated, drafts: readLocalJournalBackup(user) };
 }
 
 /* Insert a reply and return it in reply shape. */
@@ -588,6 +711,7 @@ Object.assign(window, {
   dbFetchPosts, dbFetchDailyWord, useDailyWord, formatWordDate, savedWordKey, shareDailyWord,
   dbCreatePost, dbCreateReply,
   dbToggleReaction, dbToggleReplyReaction,
-  dbFetchSavedWords, dbToggleSavedWord, dbFetchJournalEntries, dbSaveJournalEntry,
-  dbFetchWeeklyPrompt, migrateLocalLibraryToCloud,
+  dbFetchSavedWords, dbToggleSavedWord, dbFetchJournalEntries, dbSaveJournalEntry, dbDeleteJournalEntry,
+  dbFetchWeeklyPrompt, migrateLocalLibraryToCloud, readLocalJournalBackup, mergeJournalLists,
+  utcDateString, isIsoDate, isUuid,
 });

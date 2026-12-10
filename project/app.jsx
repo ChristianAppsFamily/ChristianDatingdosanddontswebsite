@@ -112,15 +112,19 @@ function App() {
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [posts, setPosts] = useState([]);
+  const [postsStatus, setPostsStatus] = useState('idle');
   const [saved, setSaved] = useState([]);
   const [savedWordDetails, setSavedWordDetails] = useState([]);
   const [entries, setEntries] = useState([]);
+  const [journalDrafts, setJournalDrafts] = useState([]);
   const [libraryOwner, setLibraryOwner] = useState(null);
+  const [libraryStatus, setLibraryStatus] = useState('idle');
   const [journalContext, setJournalContext] = useState(null);
   const [seatOpen, setSeatOpen] = useState(false);
   const [cloudLibrary, setCloudLibrary] = useState(false);
   const [toast, setToast] = useState(null);
   const showTweaks = tweaksEnabled();
+  const libraryGeneration = React.useRef(0);
 
   // Pro access comes only from the server (users.is_premium, written by the Stripe webhook).
   const isPro = !!user?.is_premium;
@@ -139,47 +143,79 @@ function App() {
     }
   }, [tweaks.startScreen]);
 
+  const hydrateLibrary = async (profile, { quiet = false } = {}) => {
+    if (!profile?.id) return;
+    const generation = quiet ? libraryGeneration.current : ++libraryGeneration.current;
+    if (!quiet) setLibraryStatus('loading');
+    const migrated = await migrateLocalLibraryToCloud(profile).catch(() => ({ drafts: readLocalJournalBackup(profile) }));
+    if (generation !== libraryGeneration.current) return;
+    const [cloudSaved, cloudEntries] = await Promise.all([
+      dbFetchSavedWords(profile.id),
+      dbFetchJournalEntries(profile.id),
+    ]);
+    if (generation !== libraryGeneration.current) return;
+
+    if (cloudSaved) {
+      setSavedWordDetails(cloudSaved);
+      setSaved(cloudSaved.map(savedWordKey));
+      setCloudLibrary(true);
+    } else if (!quiet) {
+      setSaved(loadJson(storageKey(profile, 'saved'), []));
+      setSavedWordDetails(loadJson(storageKey(profile, 'saved-word-details'), []));
+      setCloudLibrary(false);
+    }
+
+    const localBackup = migrated?.drafts || readLocalJournalBackup(profile);
+    if (cloudEntries) {
+      const merged = mergeJournalLists(cloudEntries, localBackup);
+      setEntries(merged.entries);
+      setJournalDrafts(merged.drafts);
+      // Keep the original backup key intact; only refresh a mirror of confirmed cloud rows.
+      saveJson(storageKey(profile, 'entries-confirmed'), merged.entries);
+    } else if (!quiet) {
+      setEntries([]);
+      setJournalDrafts(localBackup);
+    }
+    setLibraryOwner(profile.id);
+    if (cloudEntries || cloudSaved) setLibraryStatus('ready');
+    else if (!quiet) setLibraryStatus('error');
+  };
+
   useEffect(() => {
     if (!user) {
+      libraryGeneration.current += 1;
       setSaved([]);
       setSavedWordDetails([]);
       setEntries([]);
+      setJournalDrafts([]);
       setLibraryOwner(null);
+      setLibraryStatus('idle');
       setCloudLibrary(false);
       setJournalContext(null);
       return;
     }
     let active = true;
     (async () => {
-      await migrateLocalLibraryToCloud(user).catch(() => {});
-      const [cloudSaved, cloudEntries] = await Promise.all([
-        dbFetchSavedWords(user.id),
-        dbFetchJournalEntries(user.id),
-      ]);
       if (!active) return;
-      if (cloudSaved) {
-        setSavedWordDetails(cloudSaved);
-        setSaved(cloudSaved.map(savedWordKey));
-        setCloudLibrary(true);
-      } else {
-        setSaved(loadJson(storageKey(user, 'saved'), []));
-        setSavedWordDetails(loadJson(storageKey(user, 'saved-word-details'), []));
-        setCloudLibrary(false);
-      }
-      if (cloudEntries) {
-        setEntries(cloudEntries);
-      } else {
-        setEntries(loadJson(storageKey(user, 'entries'), []));
-      }
-      setLibraryOwner(user.id);
+      await hydrateLibrary(user);
     })();
     return () => { active = false; };
-  }, [user?.id, user?.email, user?.name]);
+  }, [user?.id]);
 
-  const reloadPosts = async (uid) => {
-    if (!uid) { setPosts([]); return; }
+  const reloadPosts = async (uid, { quiet = false } = {}) => {
+    if (!uid) {
+      setPosts([]);
+      setPostsStatus('idle');
+      return;
+    }
+    if (!quiet) setPostsStatus((status) => (status === 'ready' ? 'refreshing' : 'loading'));
     const data = await dbFetchPosts(uid);
-    if (data) setPosts(data);
+    if (data) {
+      setPosts(data);
+      setPostsStatus('ready');
+      return;
+    }
+    setPostsStatus((status) => (status === 'ready' || status === 'refreshing' ? 'ready' : 'error'));
   };
 
   useEffect(() => {
@@ -245,8 +281,10 @@ function App() {
     })();
 
     // Keep work out of this callback's call stack (Supabase deadlocks if it awaits auth calls inline).
-    const { data: authSub } = sb.auth.onAuthStateChange((_evt, session) => {
+    const { data: authSub } = sb.auth.onAuthStateChange((evt, session) => {
       if (!active) return;
+      // Token refresh should not clear feeds or flash empty member screens.
+      if (evt === 'TOKEN_REFRESHED') return;
       const request = ++authRequest;
       setTimeout(async () => {
         if (!active || request !== authRequest) return;
@@ -255,8 +293,9 @@ function App() {
             const p = await loadCurrentProfile();
             if (p?.id === session.user.id && active && request === authRequest) {
               setUser(p);
-              const posts = await dbFetchPosts(p.id);
-              if (posts && active && request === authRequest) setPosts(posts);
+              if (evt === 'SIGNED_IN' || evt === 'USER_UPDATED' || evt === 'INITIAL_SESSION') {
+                await reloadPosts(p.id, { quiet: evt !== 'SIGNED_IN' });
+              }
             }
           } catch (error) {
             console.error('[auth] refresh profile', error);
@@ -264,6 +303,7 @@ function App() {
         } else {
           setUser(null);
           setPosts([]);
+          setPostsStatus('idle');
         }
       }, 0);
     });
@@ -283,6 +323,17 @@ function App() {
       window.removeEventListener('focus', refreshAccount);
     };
   }, []);
+
+  // Quiet revalidate on return/focus so phone edits appear without empty flashes.
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    const onFocus = () => {
+      reloadPosts(user.id, { quiet: true });
+      hydrateLibrary(user, { quiet: true });
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [user?.id]);
 
   const navigate = useAppCallback((to, opts = {}) => {
     let target = to;
@@ -592,32 +643,83 @@ function App() {
     if (message) setToast(message);
   };
 
-  const onSaveEntry = async (e) => {
-    if (!user || libraryOwner !== user.id) return;
-    const localEntry = { ...e, id: e.id || ('local-' + Date.now()) };
-    setEntries(x => {
-      const next = [localEntry, ...x];
-      saveJson(storageKey(user, 'entries'), next);
+  const persistJournalBackup = (nextDrafts, nextEntries = entries) => {
+    if (!user) return;
+    // Preserve recoverable drafts separately from confirmed cloud rows.
+    saveJson(storageKey(user, 'entries'), nextDrafts);
+    saveJson(storageKey(user, 'entries-confirmed'), nextEntries.filter((entry) => isUuid(entry.id)));
+  };
+
+  const onSaveEntry = async (payload) => {
+    if (!user) return { ok: false, error: { message: 'Sign in to save your journal.' } };
+    if (libraryOwner !== user.id || libraryStatus === 'loading') {
+      return { ok: false, error: { message: 'Your journal is still loading. Try again in a moment.' } };
+    }
+    const ownerId = user.id;
+    const res = await dbSaveJournalEntry({
+      userId: ownerId,
+      promptText: payload.q,
+      body: payload.text,
+      dailyWordId: payload.daily_word_id || null,
+      promptId: payload.prompt_id || null,
+      source: payload.source || (payload.daily_word_id ? 'daily_word' : 'weekly'),
+      entryDate: isIsoDate(payload.date) ? payload.date : utcDateString(),
+      id: isUuid(payload.id) ? payload.id : null,
+    });
+    if (libraryGeneration.current && user?.id !== ownerId) {
+      return { ok: false, error: { message: 'Your account changed before that save finished.' } };
+    }
+    if (!res.ok || !res.entry) {
+      return {
+        ok: false,
+        error: res.error || { message: 'Could not save that entry. Your writing is still here.' },
+      };
+    }
+    const nextEntries = [res.entry, ...entries.filter((row) => row.id !== res.entry.id && row.id !== payload.id)];
+    const nextDrafts = journalDrafts.filter((draft) => (
+      draft.id !== payload.id
+      && !(draft.text === res.entry.text && draft.q === res.entry.q)
+    ));
+    setEntries(nextEntries);
+    setJournalDrafts(nextDrafts);
+    persistJournalBackup(nextDrafts, nextEntries);
+    setToast('Saved to your journal');
+    return { ok: true, entry: res.entry };
+  };
+
+  const onDeleteEntry = async (entry) => {
+    if (!user || libraryOwner !== user.id || !entry?.id) {
+      return { ok: false, error: { message: 'Could not delete that entry.' } };
+    }
+    if (!isUuid(entry.id)) {
+      setJournalDrafts((drafts) => {
+        const nextDrafts = drafts.filter((draft) => draft.id !== entry.id);
+        persistJournalBackup(nextDrafts, entries);
+        return nextDrafts;
+      });
+      return { ok: true };
+    }
+    const res = await dbDeleteJournalEntry({ userId: user.id, id: entry.id });
+    if (!res.ok) return res;
+    setEntries((current) => {
+      const next = current.filter((row) => row.id !== entry.id);
+      persistJournalBackup(journalDrafts, next);
       return next;
     });
-    const res = await dbSaveJournalEntry({
-      userId: user.id,
-      promptText: e.q,
-      body: e.text,
-      dailyWordId: e.daily_word_id || null,
-      source: e.source || (e.daily_word_id ? 'daily_word' : 'weekly'),
-      entryDate: e.date,
+    setToast('Entry removed');
+    return { ok: true };
+  };
+
+  const onDismissDraft = (draftId) => {
+    setJournalDrafts((drafts) => {
+      const nextDrafts = drafts.filter((draft) => draft.id !== draftId);
+      persistJournalBackup(nextDrafts, entries);
+      return nextDrafts;
     });
-    if (res.ok && res.id) {
-      setEntries(x => x.map(row => row.id === localEntry.id ? { ...row, id: res.id } : row));
-      setToast('Saved to your journal');
-    } else {
-      setToast('Saved on this device. Cloud journal sync is not available yet.');
-    }
   };
 
   const activeUser = user ? { ...user, stage: user.stage || 'seeking' } : null;
-  const libraryReady = !!user && libraryOwner === user.id;
+  const libraryReady = !!user && libraryOwner === user.id && libraryStatus !== 'loading';
   const memberHandlers = {
     subscribe: handleSubscribe,
     react: handleReact,
@@ -663,7 +765,9 @@ function App() {
             user={activeUser}
             isPro={isPro}
             posts={posts}
+            postsStatus={postsStatus}
             saved={libraryReady ? saved : []}
+            libraryStatus={libraryStatus}
             onSave={onSaveWord}
             onShare={onShareWord}
             h={memberHandlers}
@@ -675,7 +779,9 @@ function App() {
             user={activeUser}
             isPro={isPro}
             posts={posts}
+            postsStatus={postsStatus}
             saved={libraryReady ? saved : []}
+            libraryStatus={libraryStatus}
             onSave={onSaveWord}
             onShare={onShareWord}
             onNav={navigate}
@@ -687,13 +793,23 @@ function App() {
           <JournalPage
             user={activeUser}
             entries={libraryReady ? entries : []}
+            drafts={libraryReady ? journalDrafts : []}
+            libraryStatus={libraryStatus}
             journalContext={journalContext}
             onSaveEntry={onSaveEntry}
+            onDeleteEntry={onDeleteEntry}
+            onDismissDraft={onDismissDraft}
             onNav={navigate}
           />
         )}
         {route === 'library' && (
-          <LibraryPage saved={libraryReady ? saved : []} savedWordDetails={libraryReady ? savedWordDetails : []} entries={libraryReady ? entries : []} onNav={navigate} />
+          <LibraryPage
+            saved={libraryReady ? saved : []}
+            savedWordDetails={libraryReady ? savedWordDetails : []}
+            entries={libraryReady ? entries : []}
+            libraryStatus={libraryStatus}
+            onNav={navigate}
+          />
         )}
       </AppShell>
     );

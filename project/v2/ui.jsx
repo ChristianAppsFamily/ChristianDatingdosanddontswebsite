@@ -11,7 +11,7 @@ const STAGE_ORDER = ['seeking', 'dating', 'engaged', 'starting'];
 const KINDS = {
   prayer: { label: 'Prayer Request', icon: 'hand-heart' },
   praise: { label: 'Praise Report', icon: 'sun' },
-  word:   { label: 'A Word Today', icon: 'book-open' },
+  word:   { label: 'Daily Word', icon: 'book-open' },
   wisdom: { label: 'Wisdom', icon: 'lightbulb' },
 };
 const REACTIONS = [
@@ -85,7 +85,7 @@ function PostItem({ post, onReact, onReply, onReplyReact, locked = false, teaser
     <article className={'post' + (interactive && !open ? ' clickable' : '')} data-open={open}
       onClick={() => interactive && !open && setOpen(true)}>
       <header className="post-head" onClick={e => { if (open) { e.stopPropagation(); setOpen(false); } }} style={{ cursor: open ? 'pointer' : undefined }}>
-        <div className="post-who"><b>{post.name}</b> · {post.location}</div>
+        <div className="post-who"><b>{post.name}</b>{(STAGES[post.stage] || {}).label ? ` · ${(STAGES[post.stage] || {}).label}` : ''}</div>
         <span className="post-time">{post.time}</span>
         {interactive && (
           <button className="post-toggle" aria-expanded={open} aria-label={open ? 'Collapse replies' : 'Expand replies'}
@@ -93,7 +93,6 @@ function PostItem({ post, onReact, onReply, onReplyReact, locked = false, teaser
         )}
       </header>
       <div className="post-tags">
-        <StageBadge stage={post.stage} />
         {kind && <span className="post-kind"><Icon name={kind.icon} />{kind.label}</span>}
       </div>
       <p className="post-body">{post.body}</p>
@@ -121,8 +120,7 @@ function Replies({ post, locked, onReply, onReplyReact }) {
       {shown.map(r => (
         <div className="reply" key={r.id}>
           <div className="post-head">
-            <div className="post-who" style={{ flex: '0 1 auto' }}><b>{r.name}</b> · {r.location}</div>
-            <StageBadge stage={r.stage} />
+            <div className="post-who" style={{ flex: '0 1 auto' }}><b>{r.name}</b>{(STAGES[r.stage] || {}).label ? ` · ${(STAGES[r.stage] || {}).label}` : ''}</div>
             <span className="post-time" style={{ marginLeft: 'auto' }}>{r.time}</span>
           </div>
           <p className="post-body">{r.body}</p>

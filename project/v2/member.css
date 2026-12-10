@@ -168,6 +168,9 @@
 .entry time{font-size:13px;font-weight:700;color:var(--text-3)}
 .entry p{margin-top:6px;font-size:16.5px;line-height:1.65;white-space:pre-wrap}
 .entry q{display:block;font-size:14px;color:var(--text-3);margin-top:8px;quotes:none}
+.entry-actions,.sheet-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.sheet-actions{margin-top:0}
+.journal-error{color:var(--danger, #9b1c1c);margin-top:12px}
 
 /* Library */
 .lib{padding:clamp(28px,5vw,72px) 0 120px}

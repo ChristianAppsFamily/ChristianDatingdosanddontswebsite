@@ -41,12 +41,16 @@ function useSharedChecklist(userId, activeRoute) {
 
   useEffect(() => {
     mounted.current = true;
-    refresh();
-    window.addEventListener('focus', refresh);
+    // Only fetch checklist data on the checklist route to avoid off-route load spikes.
+    if (activeRoute) refresh();
+    const onFocus = () => {
+      if (activeRoute) refresh();
+    };
+    window.addEventListener('focus', onFocus);
     return () => {
       mounted.current = false;
       revision.current += 1;
-      window.removeEventListener('focus', refresh);
+      window.removeEventListener('focus', onFocus);
     };
   }, [refresh, userId, activeRoute]);
 
