@@ -454,8 +454,7 @@ function App() {
     return false;
   };
 
-  const handleReact = (postId, kind) => {
-    if (!requirePro()) return;
+  const applyPostReaction = (postId, kind) => {
     const target = posts.find(p => p.id === postId);
     const prevReaction = target ? target.userReaction : null;
     setPosts(prev => prev.map(p => {
@@ -476,6 +475,22 @@ function App() {
     dbToggleReaction({ postId, userId: user.id, kind, current: prevReaction }).catch(console.error);
   };
 
+  // The Table: reactions stay Pro-only (read-only for free).
+  const handleReact = (postId, kind) => {
+    if (!requirePro()) return;
+    applyPostReaction(postId, kind);
+  };
+
+  // Daily Word page: free may react on linked Daily Word posts.
+  const handleWordReact = (postId, kind) => {
+    const target = posts.find(p => p.id === postId);
+    if (!isPro && !isDailyWordPost(target)) {
+      requirePro();
+      return;
+    }
+    applyPostReaction(postId, kind);
+  };
+
   const handleSubmitPost = ({ body, category, stage, dailyWordId = null }) => {
     // Free members may only create Daily Word comments (top-level, with daily_word_id).
     const isWordComment = category === 'word' && !!dailyWordId;
@@ -483,6 +498,7 @@ function App() {
     const tempId = 'me-' + Date.now();
     const newPost = {
       id: tempId,
+      user_id: user.id,
       name: user.name || 'You',
       location: user.city || 'here',
       time: 'just now',
@@ -524,17 +540,11 @@ function App() {
     });
   };
 
-  const handleReply = (postId, body) => {
-    const parent = posts.find((p) => p.id === postId);
-    // Free members may reply only on Daily Word posts; Pro may reply anywhere.
-    const freeWordReply = isDailyWordPost(parent);
-    if (!isPro && !freeWordReply) {
-      requirePro();
-      return;
-    }
+  const sendReply = (postId, body) => {
     const tempId = 'r-' + Date.now();
     const newReply = {
       id: tempId,
+      user_id: user.id,
       name: user.name || 'You',
       location: user.city || 'here',
       stage: user.stage || 'seeking',
@@ -572,8 +582,23 @@ function App() {
       });
   };
 
-  const handleReplyReact = (postId, replyId, kind) => {
+  // The Table: replies are Pro-only.
+  const handleReply = (postId, body) => {
     if (!requirePro()) return;
+    sendReply(postId, body);
+  };
+
+  // Daily Word page: free may reply on linked Daily Word posts.
+  const handleWordReply = (postId, body) => {
+    const parent = posts.find((p) => p.id === postId);
+    if (!isPro && !isDailyWordPost(parent)) {
+      requirePro();
+      return;
+    }
+    sendReply(postId, body);
+  };
+
+  const applyReplyReaction = (postId, replyId, kind) => {
     const targetPost = posts.find(p => p.id === postId);
     const targetReply = targetPost && (targetPost.replies || []).find(r => r.id === replyId);
     const prevReaction = targetReply ? targetReply.userReaction : null;
@@ -597,6 +622,77 @@ function App() {
       return { ...p, replies };
     }));
     dbToggleReplyReaction({ replyId, userId: user.id, kind, current: prevReaction }).catch(console.error);
+  };
+
+  const handleReplyReact = (postId, replyId, kind) => {
+    if (!requirePro()) return;
+    applyReplyReaction(postId, replyId, kind);
+  };
+
+  const handleWordReplyReact = (postId, replyId, kind) => {
+    const parent = posts.find(p => p.id === postId);
+    if (!isPro && !isDailyWordPost(parent)) {
+      requirePro();
+      return;
+    }
+    applyReplyReaction(postId, replyId, kind);
+  };
+
+  const handleEditPost = async (postId, body) => {
+    if (!user) return false;
+    const res = await dbUpdatePost({ userId: user.id, id: postId, body });
+    if (!res.ok) {
+      setToast(res.error?.message || 'Could not update that post.');
+      return false;
+    }
+    setPosts(prev => prev.map(p => (p.id === postId ? { ...p, body: res.body } : p)));
+    setToast('Post updated');
+    return true;
+  };
+
+  const handleDeletePost = async (postId) => {
+    if (!user) return false;
+    const res = await dbDeletePost({ userId: user.id, id: postId });
+    if (!res.ok) {
+      setToast(res.error?.message || 'Could not delete that post.');
+      return false;
+    }
+    setPosts(prev => prev.filter(p => p.id !== postId));
+    setToast('Post removed');
+    return true;
+  };
+
+  const handleEditReply = async (postId, replyId, body) => {
+    if (!user) return false;
+    const res = await dbUpdateReply({ userId: user.id, id: replyId, body });
+    if (!res.ok) {
+      setToast(res.error?.message || 'Could not update that reply.');
+      return false;
+    }
+    setPosts(prev => prev.map(p => {
+      if (p.id !== postId) return p;
+      return {
+        ...p,
+        replies: (p.replies || []).map(r => (r.id === replyId ? { ...r, body: res.body } : r)),
+      };
+    }));
+    setToast('Reply updated');
+    return true;
+  };
+
+  const handleDeleteReply = async (postId, replyId) => {
+    if (!user) return false;
+    const res = await dbDeleteReply({ userId: user.id, id: replyId });
+    if (!res.ok) {
+      setToast(res.error?.message || 'Could not delete that reply.');
+      return false;
+    }
+    setPosts(prev => prev.map(p => {
+      if (p.id !== postId) return p;
+      return { ...p, replies: (p.replies || []).filter(r => r.id !== replyId) };
+    }));
+    setToast('Reply removed');
+    return true;
   };
 
   const handleBilling = async () => {
@@ -728,10 +824,15 @@ function App() {
   const libraryReady = !!user && libraryOwner === user.id && libraryStatus !== 'loading';
   const memberHandlers = {
     subscribe: handleSubscribe,
+    openSeat: () => setSeatOpen(true),
     react: handleReact,
     replyReact: handleReplyReact,
     reply: handleReply,
     post: handleSubmitPost,
+    editPost: handleEditPost,
+    deletePost: handleDeletePost,
+    editReply: handleEditReply,
+    deleteReply: handleDeleteReply,
   };
 
   let view;
@@ -793,6 +894,13 @@ function App() {
             onNav={navigate}
             onSubscribe={handleSubscribe}
             onComment={handleWordComment}
+            onReact={handleWordReact}
+            onReply={handleWordReply}
+            onReplyReact={handleWordReplyReact}
+            onEditPost={handleEditPost}
+            onDeletePost={handleDeletePost}
+            onEditReply={handleEditReply}
+            onDeleteReply={handleDeleteReply}
           />
         )}
         {route === 'journal' && (

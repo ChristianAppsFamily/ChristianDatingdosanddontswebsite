@@ -309,6 +309,7 @@ async function dbFetchPosts(currentUserId) {
   for (const rep of replies) {
     (repliesByPost[rep.post_id] = repliesByPost[rep.post_id] || []).push({
       id: rep.id,
+      user_id: rep.user_id || null,
       name: rep.name,
       location: rep.location,
       stage: rep.stage,
@@ -321,6 +322,7 @@ async function dbFetchPosts(currentUserId) {
 
   return posts.map(p => ({
     id: p.id,
+    user_id: p.user_id || null,
     name: p.name,
     location: p.location,
     time: timeAgo(p.created_at),
@@ -448,11 +450,49 @@ async function dbCreatePost({ userId, name, location, stage, category, body, dai
     .select().single();
   if (error) { console.error('[data] dbCreatePost', error); return { error }; }
   return {
-    id: data.id, name: data.name, location: data.location,
-    time: timeAgo(data.created_at), stage: data.stage, category: data.category,
+    id: data.id,
+    user_id: data.user_id || userId,
+    name: data.name,
+    location: data.location,
+    time: timeAgo(data.created_at),
+    stage: data.stage,
+    category: data.category,
     daily_word_id: data.daily_word_id || null,
-    body: data.body, reactions: _emptyCounts(), userReaction: null, replies: [],
+    body: data.body,
+    reactions: _emptyCounts(),
+    userReaction: null,
+    replies: [],
   };
+}
+
+async function dbUpdatePost({ userId, id, body }) {
+  if (!sb || !userId || !isUuid(id)) return { ok: false, error: { message: 'Could not update that post.' } };
+  const trimmed = String(body || '').trim();
+  if (!trimmed) return { ok: false, error: { message: 'Write something before saving.' } };
+  const { data, error } = await sb
+    .from('community_posts')
+    .update({ body: trimmed })
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select('id,body')
+    .maybeSingle();
+  if (error) { console.error('[data] dbUpdatePost', error); return { ok: false, error }; }
+  if (!data) return { ok: false, error: { message: 'Could not update that post.' } };
+  return { ok: true, id: data.id, body: data.body };
+}
+
+async function dbDeletePost({ userId, id }) {
+  if (!sb || !userId || !isUuid(id)) return { ok: false, error: { message: 'Could not delete that post.' } };
+  const { data, error } = await sb
+    .from('community_posts')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select('id')
+    .maybeSingle();
+  if (error) { console.error('[data] dbDeletePost', error); return { ok: false, error }; }
+  if (!data) return { ok: false, error: { message: 'Could not delete that post.' } };
+  return { ok: true, id: data.id };
 }
 
 async function dbFetchSavedWords(userId) {
@@ -674,10 +714,46 @@ async function dbCreateReply({ postId, userId, name, location, stage, body }) {
     .select().single();
   if (error) { console.error('[data] dbCreateReply', error); return null; }
   return {
-    id: data.id, name: data.name, location: data.location, stage: data.stage,
-    time: timeAgo(data.created_at), body: data.body,
-    reactions: _emptyCounts(), userReaction: null,
+    id: data.id,
+    user_id: data.user_id || userId,
+    name: data.name,
+    location: data.location,
+    stage: data.stage,
+    time: timeAgo(data.created_at),
+    body: data.body,
+    reactions: _emptyCounts(),
+    userReaction: null,
   };
+}
+
+async function dbUpdateReply({ userId, id, body }) {
+  if (!sb || !userId || !isUuid(id)) return { ok: false, error: { message: 'Could not update that reply.' } };
+  const trimmed = String(body || '').trim();
+  if (!trimmed) return { ok: false, error: { message: 'Write something before saving.' } };
+  const { data, error } = await sb
+    .from('post_replies')
+    .update({ body: trimmed })
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select('id,body')
+    .maybeSingle();
+  if (error) { console.error('[data] dbUpdateReply', error); return { ok: false, error }; }
+  if (!data) return { ok: false, error: { message: 'Could not update that reply.' } };
+  return { ok: true, id: data.id, body: data.body };
+}
+
+async function dbDeleteReply({ userId, id }) {
+  if (!sb || !userId || !isUuid(id)) return { ok: false, error: { message: 'Could not delete that reply.' } };
+  const { data, error } = await sb
+    .from('post_replies')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select('id')
+    .maybeSingle();
+  if (error) { console.error('[data] dbDeleteReply', error); return { ok: false, error }; }
+  if (!data) return { ok: false, error: { message: 'Could not delete that reply.' } };
+  return { ok: true, id: data.id };
 }
 
 /* Toggle a post reaction. `current` = the user's existing reaction kind (or null). */
@@ -709,7 +785,7 @@ async function dbToggleReplyReaction({ replyId, userId, kind, current }) {
 Object.assign(window, {
   EXAMPLE_POSTS, DAILY_WORDS, WEEKLY_PROMPTS,
   dbFetchPosts, dbFetchDailyWord, useDailyWord, formatWordDate, savedWordKey, shareDailyWord,
-  dbCreatePost, dbCreateReply,
+  dbCreatePost, dbUpdatePost, dbDeletePost, dbCreateReply, dbUpdateReply, dbDeleteReply,
   dbToggleReaction, dbToggleReplyReaction,
   dbFetchSavedWords, dbToggleSavedWord, dbFetchJournalEntries, dbSaveJournalEntry, dbDeleteJournalEntry,
   dbFetchWeeklyPrompt, migrateLocalLibraryToCloud, readLocalJournalBackup, mergeJournalLists,

@@ -79,11 +79,26 @@ function ReactionRow({ item, small, locked, disabled, onReact }) {
   ));
 }
 
+function OwnerActions({ onEdit, onDelete }) {
+  return (
+    <div className="owner-actions">
+      <button type="button" className="owner-btn" onClick={e => { e.stopPropagation(); onEdit(); }}>Edit</button>
+      <button type="button" className="owner-btn" onClick={e => { e.stopPropagation(); onDelete(); }}>Delete</button>
+    </div>
+  );
+}
+
 function PostItem({
   post,
+  currentUserId = null,
   onReact,
   onReply,
   onReplyReact,
+  onEditPost,
+  onDeletePost,
+  onEditReply,
+  onDeleteReply,
+  onRequirePro,
   locked = false,
   replyLocked = locked,
   teaser = false,
@@ -91,15 +106,39 @@ function PostItem({
 }) {
   const [open, setOpen] = useState(false);
   const [focusReply, setFocusReply] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(post.body || '');
+  const [saving, setSaving] = useState(false);
   const replies = post.replies || [];
   const interactive = !teaser;
   const kind = KINDS[post.category];
+  const isOwner = !!(currentUserId && post.user_id && currentUserId === post.user_id);
   const toggle = () => interactive && setOpen(v => !v);
   const beginReply = (e) => {
     e.stopPropagation();
     if (!interactive) return;
+    if (replyLocked) {
+      if (onRequirePro) onRequirePro();
+      else window.dispatchEvent(new CustomEvent('cddd:subscribe', { detail: { plan: 'annual' } }));
+      return;
+    }
     setOpen(true);
     setFocusReply(true);
+  };
+  const saveEdit = async () => {
+    const body = draft.trim();
+    if (!body || !onEditPost || saving) return;
+    setSaving(true);
+    const ok = await onEditPost(post.id, body);
+    setSaving(false);
+    if (ok) setEditing(false);
+  };
+  const remove = async () => {
+    if (!onDeletePost || saving) return;
+    if (!window.confirm('Delete this post?')) return;
+    setSaving(true);
+    await onDeletePost(post.id);
+    setSaving(false);
   };
   return (
     <article className={'post' + (interactive && !open ? ' clickable' : '')} data-open={open}
@@ -115,7 +154,19 @@ function PostItem({
             onClick={e => { e.stopPropagation(); toggle(); }}><Icon name="chevron-down" /></button>
         )}
       </header>
-      <p className="post-body">{post.body}</p>
+      {editing ? (
+        <div className="post-edit" onClick={e => e.stopPropagation()}>
+          <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={3} aria-label="Edit post" />
+          <div className="sheet-actions">
+            <button type="button" className="btn btn-line btn-sm" disabled={saving} onClick={() => { setEditing(false); setDraft(post.body || ''); }}>Cancel</button>
+            <button type="button" className="btn btn-primary btn-sm" disabled={!draft.trim() || saving} onClick={saveEdit}>
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className="post-body">{post.body}</p>
+      )}
       {!hideActions && (
         <div className="actions">
           <ReactionRow item={post} locked={locked} disabled={teaser} onReact={k => onReact && onReact(post.id, k)} />
@@ -125,53 +176,117 @@ function PostItem({
           <button className="replies-btn" aria-expanded={open} disabled={teaser} onClick={e => { e.stopPropagation(); toggle(); }}>
             {replies.length} {replies.length === 1 ? 'reply' : 'replies'}
           </button>
+          {isOwner && !teaser && !editing && (
+            <OwnerActions
+              onEdit={() => { setDraft(post.body || ''); setEditing(true); }}
+              onDelete={remove}
+            />
+          )}
         </div>
       )}
       {open && (
         <Replies
           post={post}
+          currentUserId={currentUserId}
           locked={locked}
           replyLocked={replyLocked}
           focusInput={focusReply}
           onFocusHandled={() => setFocusReply(false)}
+          onRequirePro={onRequirePro}
           onReply={onReply}
           onReplyReact={onReplyReact}
+          onEditReply={onEditReply}
+          onDeleteReply={onDeleteReply}
         />
       )}
     </article>
   );
 }
 
-function Replies({ post, locked, replyLocked = locked, focusInput = false, onFocusHandled, onReply, onReplyReact }) {
+function Replies({
+  post,
+  currentUserId = null,
+  locked,
+  replyLocked = locked,
+  focusInput = false,
+  onFocusHandled,
+  onRequirePro,
+  onReply,
+  onReplyReact,
+  onEditReply,
+  onDeleteReply,
+}) {
   const [all, setAll] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
   const list = post.replies || [];
   const shown = all ? list : list.slice(0, 3);
   const hidden = list.length - 3;
+  const saveReply = async (replyId) => {
+    const body = draft.trim();
+    if (!body || !onEditReply || saving) return;
+    setSaving(true);
+    const ok = await onEditReply(post.id, replyId, body);
+    setSaving(false);
+    if (ok) setEditingId(null);
+  };
+  const removeReply = async (replyId) => {
+    if (!onDeleteReply || saving) return;
+    if (!window.confirm('Delete this reply?')) return;
+    setSaving(true);
+    await onDeleteReply(post.id, replyId);
+    setSaving(false);
+  };
   return (
     <div className="replies" onClick={e => e.stopPropagation()}>
       {list.length === 0 && <p className="reply-empty">No replies yet. Be the first to encourage {post.name.split(' ')[0]}.</p>}
-      {shown.map(r => (
-        <div className="reply" key={r.id}>
-          <div className="post-head">
-            <div className="post-who" style={{ flex: '0 1 auto' }}><b>{r.name}</b>{(STAGES[r.stage] || {}).label ? ` · ${(STAGES[r.stage] || {}).label}` : ''}</div>
-            <span className="post-time" style={{ marginLeft: 'auto' }}>{r.time}</span>
+      {shown.map(r => {
+        const isOwner = !!(currentUserId && r.user_id && currentUserId === r.user_id);
+        return (
+          <div className="reply" key={r.id}>
+            <div className="post-head">
+              <div className="post-who" style={{ flex: '0 1 auto' }}><b>{r.name}</b>{(STAGES[r.stage] || {}).label ? ` · ${(STAGES[r.stage] || {}).label}` : ''}</div>
+              <span className="post-time" style={{ marginLeft: 'auto' }}>{r.time}</span>
+            </div>
+            {editingId === r.id ? (
+              <div className="post-edit">
+                <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={2} aria-label="Edit reply" />
+                <div className="sheet-actions">
+                  <button type="button" className="btn btn-line btn-sm" disabled={saving} onClick={() => setEditingId(null)}>Cancel</button>
+                  <button type="button" className="btn btn-primary btn-sm" disabled={!draft.trim() || saving} onClick={() => saveReply(r.id)}>
+                    {saving ? 'Saving…' : 'Save'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="post-body">{r.body}</p>
+            )}
+            <div className="actions">
+              <ReactionRow item={r} small locked={locked} onReact={k => onReplyReact && onReplyReact(post.id, r.id, k)} />
+              {isOwner && editingId !== r.id && (
+                <OwnerActions
+                  onEdit={() => { setEditingId(r.id); setDraft(r.body || ''); }}
+                  onDelete={() => removeReply(r.id)}
+                />
+              )}
+            </div>
           </div>
-          <p className="post-body">{r.body}</p>
-          <div className="actions"><ReactionRow item={r} small locked={locked} onReact={k => onReplyReact && onReplyReact(post.id, r.id, k)} /></div>
-        </div>
-      ))}
+        );
+      })}
       {!all && hidden > 0 && <button className="more-link" onClick={() => setAll(true)}>See {hidden} more {hidden === 1 ? 'reply' : 'replies'}</button>}
       <ReplyBox
         locked={replyLocked}
         focusInput={focusInput}
         onFocusHandled={onFocusHandled}
+        onRequirePro={onRequirePro}
         onSubmit={t => onReply && onReply(post.id, t)}
       />
     </div>
   );
 }
 
-function ReplyBox({ locked, onSubmit, focusInput = false, onFocusHandled }) {
+function ReplyBox({ locked, onSubmit, focusInput = false, onFocusHandled, onRequirePro }) {
   const [text, setText] = useState('');
   const inputRef = useRef(null);
   const MAX = 280;
@@ -182,8 +297,12 @@ function ReplyBox({ locked, onSubmit, focusInput = false, onFocusHandled }) {
   }, [focusInput, locked, onFocusHandled]);
   if (locked) return (
     <div className="reply-locked">
-      <span>Replying on prayer, praise, and wisdom posts is for Pro members.</span>
-      <a href="#" onClick={e => { e.preventDefault(); window.dispatchEvent(new CustomEvent('cddd:subscribe', { detail: { plan: 'annual' } })); }}>Start free trial →</a>
+      <span>The Table is read-only for free members. Reply on Daily Word, or start a free trial.</span>
+      <a href="#" onClick={e => {
+        e.preventDefault();
+        if (onRequirePro) onRequirePro();
+        else window.dispatchEvent(new CustomEvent('cddd:subscribe', { detail: { plan: 'annual' } }));
+      }}>Start free trial →</a>
     </div>
   );
   const submit = () => { const t = text.trim(); if (!t) return; onSubmit(t.slice(0, MAX)); setText(''); };

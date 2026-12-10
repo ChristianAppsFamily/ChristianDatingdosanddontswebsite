@@ -162,11 +162,17 @@ function TablePage({ user, isPro, posts, postsStatus = 'idle', saved, librarySta
                   <div key={p.id}>
                     <PostItem
                       post={p}
+                      currentUserId={user.id}
                       locked={!isPro}
-                      replyLocked={!(isPro || isDailyWordPost(p))}
+                      replyLocked={!isPro}
+                      onRequirePro={() => (h.openSeat ? h.openSeat() : h.subscribe && h.subscribe('annual'))}
                       onReact={h.react}
                       onReply={h.reply}
                       onReplyReact={h.replyReact}
+                      onEditPost={h.editPost}
+                      onDeletePost={h.deletePost}
+                      onEditReply={h.editReply}
+                      onDeleteReply={h.deleteReply}
                     />
                   </div>
                 ))}
@@ -200,13 +206,26 @@ function TablePage({ user, isPro, posts, postsStatus = 'idle', saved, librarySta
   );
 }
 
-function authorByline(name, stage, time) {
-  const stageLabel = (STAGES[stage] || {}).label;
-  const who = [name, stageLabel].filter(Boolean).join(' · ');
-  return time ? `${who} · ${time}` : who;
-}
-
-function WordPage({ user, isPro, posts, postsStatus = 'idle', saved, libraryStatus = 'ready', onSave, onShare, onNav, onSubscribe, onComment }) {
+function WordPage({
+  user,
+  isPro,
+  posts,
+  postsStatus = 'idle',
+  saved,
+  libraryStatus = 'ready',
+  onSave,
+  onShare,
+  onNav,
+  onSubscribe,
+  onComment,
+  onReact,
+  onReply,
+  onReplyReact,
+  onEditPost,
+  onDeletePost,
+  onEditReply,
+  onDeleteReply,
+}) {
   const { word, loading, failed } = useDailyWord();
   const [comment, setComment] = useState('');
   const isSaved = word && libraryStatus !== 'loading' && saved.includes(savedWordKey(word));
@@ -237,15 +256,25 @@ function WordPage({ user, isPro, posts, postsStatus = 'idle', saved, libraryStat
             </div>
             <section className="word-comments" aria-label="Discussion">
               <h2>Discussion</h2>
-              <p className="hint">Comments also appear in The Table under Daily Word.</p>
-              <div className="word-comment-list">
+              <p className="hint">Comments also appear in The Table under Daily Word. Free members can engage here; The Table stays read-only until Pro.</p>
+              <div className="word-comment-list feed">
                 {commentsLoading && thread.length === 0 && <p className="hint" role="status">Loading comments…</p>}
                 {!commentsLoading && thread.length === 0 && <p className="hint">Be the first to leave a word of encouragement.</p>}
                 {thread.map(p => (
-                  <article key={p.id} className="word-comment">
-                    <header>{authorByline(p.name, p.stage, p.time)}</header>
-                    <p>{p.body}</p>
-                  </article>
+                  <PostItem
+                    key={p.id}
+                    post={p}
+                    currentUserId={user.id}
+                    locked={false}
+                    replyLocked={false}
+                    onReact={onReact}
+                    onReply={onReply}
+                    onReplyReact={onReplyReact}
+                    onEditPost={onEditPost}
+                    onDeletePost={onDeletePost}
+                    onEditReply={onEditReply}
+                    onDeleteReply={onDeleteReply}
+                  />
                 ))}
               </div>
               <label htmlFor="dw-comment" className="sr-only">Comment on today’s Daily Word</label>
