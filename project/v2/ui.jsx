@@ -86,15 +86,15 @@ function PostItem({ post, onReact, onReply, onReplyReact, locked = false, teaser
       onClick={() => interactive && !open && setOpen(true)}>
       <header className="post-head" onClick={e => { if (open) { e.stopPropagation(); setOpen(false); } }} style={{ cursor: open ? 'pointer' : undefined }}>
         <div className="post-who"><b>{post.name}</b>{(STAGES[post.stage] || {}).label ? ` · ${(STAGES[post.stage] || {}).label}` : ''}</div>
-        <span className="post-time">{post.time}</span>
+        <div className="post-meta">
+          {kind && <span className="post-kind"><Icon name={kind.icon} />{kind.label}</span>}
+          <span className="post-time">{post.time}</span>
+        </div>
         {interactive && (
           <button className="post-toggle" aria-expanded={open} aria-label={open ? 'Collapse replies' : 'Expand replies'}
             onClick={e => { e.stopPropagation(); toggle(); }}><Icon name="chevron-down" /></button>
         )}
       </header>
-      <div className="post-tags">
-        {kind && <span className="post-kind"><Icon name={kind.icon} />{kind.label}</span>}
-      </div>
       <p className="post-body">{post.body}</p>
       {!hideActions && (
         <div className="actions">

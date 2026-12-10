@@ -69,9 +69,10 @@ i,em{font-style:normal}
 .post.clickable{cursor:pointer}
 .post.clickable:hover{background:#FFFDFB}
 .post[data-open="true"]{background:var(--surface)}
-.post-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
-.post-who{font-size:14.5px;color:var(--text-3);min-width:0;flex:1}
+.post-head{display:flex;align-items:center;gap:10px 12px;margin-bottom:12px;flex-wrap:wrap}
+.post-who{font-size:14.5px;color:var(--text-3);min-width:0;flex:1 1 12rem}
 .post-who b{color:var(--text);font-weight:700}
+.post-meta{display:inline-flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-left:auto}
 .post-time{font-size:13px;color:var(--text-3);white-space:nowrap}
 .post-toggle{width:36px;height:36px;margin:-8px -10px -8px 0;border-radius:50%;border:0;background:none;cursor:pointer;color:var(--text-3);display:inline-flex;align-items:center;justify-content:center;transition:transform var(--t-base) var(--ease-out),background var(--t-fast)}
 .post-toggle:hover{background:var(--bg-muted);color:var(--text)}
