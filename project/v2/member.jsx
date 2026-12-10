@@ -183,7 +183,7 @@ function TablePage({ user, isPro, posts, postsStatus = 'idle', saved, librarySta
                             ? 'Comments from Daily Word will show up here.'
                             : 'Try another filter, or check back soon.'}</p>
                         </div>
-                      )}
+                      )
                 )}
               </div>
             </div>

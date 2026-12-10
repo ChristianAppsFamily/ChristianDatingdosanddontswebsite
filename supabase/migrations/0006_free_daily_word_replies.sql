@@ -1,8 +1,7 @@
--- DRAFT — do not apply to production without explicit approval.
---
--- Free members may reply on Daily Word posts only: the parent community_posts
--- row must have a published daily_word_id (same date rule as 0004).
--- Pro may still reply on any post. Reactions stay Pro-only (0002).
+-- Free Daily Word replies.
+-- Free members may reply when the parent community_posts row has a published
+-- daily_word_id (same date rule as 0004). Pro may reply on any post.
+-- Reactions stay Pro-only (0002). Apply after 0004.
 
 begin;
 
