@@ -422,7 +422,7 @@ function formatWordDate(date) {
 }
 
 function savedWordKey(word) {
-  return word.reference || word.id;
+  return word.id || word.reference;
 }
 
 async function shareDailyWord() {
@@ -512,7 +512,9 @@ async function dbToggleSavedWord({ userId, word, saved }) {
     const { error } = await sb.from('saved_words').delete().eq('user_id', userId).eq('word_id', word.id);
     if (error) { console.error('[data] dbToggleSavedWord delete', error); return { ok: false, error }; }
   } else {
-    const { error } = await sb.from('saved_words').insert({ user_id: userId, word_id: word.id });
+    const { error } = await sb.from('saved_words').upsert({ user_id: userId, word_id: word.id }, {
+      onConflict: 'user_id,word_id', ignoreDuplicates: true,
+    });
     if (error) { console.error('[data] dbToggleSavedWord insert', error); return { ok: false, error }; }
   }
   return { ok: true };
@@ -544,19 +546,30 @@ function mapJournalRow(row) {
   };
 }
 
-async function dbFetchJournalEntries(userId) {
-  if (!sb || !userId) return null;
+async function dbFetchJournalEntries(userId, isCurrent) {
+  if (!sb || !userId || !isCurrent()) return null;
   const { data, error } = await sb
     .from('reflections')
     .select('id,prompt_id,daily_word_id,prompt_text,body,entry_date,source,created_at,updated_at')
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
+  if (!isCurrent()) return null;
   if (error) { console.error('[data] dbFetchJournalEntries', error); return null; }
   return (data || []).map(mapJournalRow);
 }
 
+async function reflectionWriter(userId, isCurrent) {
+  if (!sb || !isCurrent()) return null;
+  const { data: { session } } = await sb.auth.getSession();
+  if (session?.user?.id !== userId || !isCurrent()) return null;
+  return { table: sb.from('reflections'), authorization: `Bearer ${session.access_token}` };
+}
+
+const journalAccountChanged = () => ({ ok: false, error: { message: 'Your account changed. Open Journal again to continue.' } });
+
 async function dbSaveJournalEntry({
   userId,
+  isCurrent,
   promptText,
   body,
   dailyWordId = null,
@@ -571,6 +584,8 @@ async function dbSaveJournalEntry({
   if (trimmed.length > 20000) {
     return { ok: false, error: { message: 'That entry is too long. Shorten it a little and try again.' } };
   }
+  const writer = await reflectionWriter(userId, isCurrent);
+  if (!writer) return journalAccountChanged();
 
   // Updates must return a row; zero-row success means the entry was missing or not owned.
   if (id) {
@@ -579,14 +594,14 @@ async function dbSaveJournalEntry({
       body: trimmed,
       updated_at: new Date().toISOString(),
     };
-    if (promptText) patch.prompt_text = promptText;
-    const { data, error } = await sb
-      .from('reflections')
+    const { data, error } = await writer.table
       .update(patch)
       .eq('id', id)
       .eq('user_id', userId)
       .select('id,prompt_id,daily_word_id,prompt_text,body,entry_date,source,created_at,updated_at')
+      .setHeader('Authorization', writer.authorization)
       .maybeSingle();
+    if (!isCurrent()) return journalAccountChanged();
     if (error) { console.error('[data] dbSaveJournalEntry update', error); return { ok: false, error }; }
     if (!data) return { ok: false, error: { message: 'Could not update that entry.' } };
     return { ok: true, entry: mapJournalRow(data) };
@@ -602,24 +617,28 @@ async function dbSaveJournalEntry({
   };
   if (isIsoDate(entryDate)) row.entry_date = entryDate;
 
-  const { data, error } = await sb
-    .from('reflections')
+  const { data, error } = await writer.table
     .insert(row)
     .select('id,prompt_id,daily_word_id,prompt_text,body,entry_date,source,created_at,updated_at')
+    .setHeader('Authorization', writer.authorization)
     .single();
+  if (!isCurrent()) return journalAccountChanged();
   if (error) { console.error('[data] dbSaveJournalEntry insert', error); return { ok: false, error }; }
   return { ok: true, entry: mapJournalRow(data) };
 }
 
-async function dbDeleteJournalEntry({ userId, id }) {
+async function dbDeleteJournalEntry({ userId, id, isCurrent }) {
   if (!sb || !userId || !isUuid(id)) return { ok: false, error: { message: 'Could not delete that entry.' } };
-  const { data, error } = await sb
-    .from('reflections')
+  const writer = await reflectionWriter(userId, isCurrent);
+  if (!writer) return journalAccountChanged();
+  const { data, error } = await writer.table
     .delete()
     .eq('id', id)
     .eq('user_id', userId)
     .select('id')
+    .setHeader('Authorization', writer.authorization)
     .maybeSingle();
+  if (!isCurrent()) return journalAccountChanged();
   if (error) { console.error('[data] dbDeleteJournalEntry', error); return { ok: false, error }; }
   if (!data) return { ok: false, error: { message: 'Could not delete that entry.' } };
   return { ok: true, id: data.id };
@@ -679,30 +698,48 @@ function mergeJournalLists(cloudEntries, localBackup) {
   return { entries: confirmed, drafts };
 }
 
-async function migrateLocalLibraryToCloud(user) {
-  if (!sb || !user?.id) return { saved: false, drafts: readLocalJournalBackup(user) };
-  const detailsKey = `cddd:saved-word-details:${user.id}`;
-  let savedMigrated = false;
-  try {
-    const details = JSON.parse(localStorage.getItem(detailsKey) || '[]');
-    if (Array.isArray(details) && details.length) {
-      let allOk = true;
-      for (const word of details) {
-        if (!word?.id) continue;
-        const { error } = await sb
-          .from('saved_words')
-          .upsert({ user_id: user.id, word_id: word.id }, { onConflict: 'user_id,word_id' });
-        if (error) {
-          allOk = false;
-          console.error('[data] migrate saved', error);
-        }
-      }
-      savedMigrated = allOk;
+function readLocalSavedWords(user) {
+  const imported = new Set(loadJson(storageKey(user, 'saved-word-imported'), []));
+  const pending = loadJson(storageKey(user, 'saved-word-pending'), []);
+  const details = loadJson(storageKey(user, 'saved-word-details'), []).filter(word => word?.id || word?.reference);
+  const legacy = loadJson(storageKey(user, 'saved'), [])
+    .filter(key => typeof key === 'string' && key.trim())
+    .filter(key => !details.some(word => word.id === key || word.reference === key))
+    .map(key => isUuid(key) ? { id: key } : DAILY_WORDS.find(word => word.reference === key) || { reference: key });
+  return [...new Map([
+    ...[...legacy, ...details].filter(word => !imported.has(savedWordKey(word))),
+    ...pending.filter(word => word?.id || word?.reference),
+  ].map(word => [savedWordKey(word), word])).values()];
+}
+
+function finishSavedWordImport(user, key) {
+  const importedKey = storageKey(user, 'saved-word-imported');
+  const pendingKey = storageKey(user, 'saved-word-pending');
+  if (saveJson(importedKey, [...new Set([...loadJson(importedKey, []), key])])) {
+    saveJson(pendingKey, loadJson(pendingKey, []).filter(word => savedWordKey(word) !== key));
+  }
+}
+
+async function migrateLocalSavedWords(user, cloudWords, isCurrent) {
+  const synced = new Map(cloudWords.map(word => [word.id, word]));
+  for (const local of readLocalSavedWords(user)) {
+    if (!isCurrent()) break;
+    const key = savedWordKey(local);
+    let query = sb.from('daily_words').select('id,date,type,body,reference,translation,reflection');
+    query = local.id ? query.eq('id', local.id) : query.eq('reference', local.reference);
+    const { data, error } = await query.limit(2);
+    if (!isCurrent()) break;
+    if (error || data?.length !== 1 || data[0].date > utcDateString()) continue;
+    const word = data[0];
+    if (!synced.has(word.id)) {
+      const result = await dbToggleSavedWord({ userId: user.id, word, saved: false });
+      if (!isCurrent()) break;
+      if (!result.ok) continue;
+      synced.set(word.id, word);
     }
-  } catch (e) { console.error('[data] migrate saved', e); }
-  // Do not auto-insert journal backups: legacy dates are often display strings and would fail
-  // or create duplicates. Keep them as recoverable drafts until the member confirms a save.
-  return { saved: savedMigrated, drafts: readLocalJournalBackup(user) };
+    finishSavedWordImport(user, key);
+  }
+  return [...synced.values()];
 }
 
 /* Insert a reply and return it in reply shape. */
@@ -788,6 +825,6 @@ Object.assign(window, {
   dbCreatePost, dbUpdatePost, dbDeletePost, dbCreateReply, dbUpdateReply, dbDeleteReply,
   dbToggleReaction, dbToggleReplyReaction,
   dbFetchSavedWords, dbToggleSavedWord, dbFetchJournalEntries, dbSaveJournalEntry, dbDeleteJournalEntry,
-  dbFetchWeeklyPrompt, migrateLocalLibraryToCloud, readLocalJournalBackup, mergeJournalLists,
+  dbFetchWeeklyPrompt, migrateLocalSavedWords, readLocalJournalBackup, mergeJournalLists,
   utcDateString, isIsoDate, isUuid,
 });

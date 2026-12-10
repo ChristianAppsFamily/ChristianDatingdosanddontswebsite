@@ -18,7 +18,7 @@ const SCREEN_PATHS = {
   dashboard: '/dashboard',
   table: '/dashboard',
   word: '/word',
-  journal: '/journal',
+  journal: '/library?tab=journal',
   library: '/library',
   checklist: '/checklist',
   'daily-word': '/daily-word',
@@ -52,6 +52,7 @@ const PATH_TO_SCREEN = {
 
 function screenFromPathname(pathname) {
   const path = (pathname || '/').replace(/\/$/, '') || '/';
+  if (path === '/library' && new URLSearchParams(window.location.search).get('tab') === 'journal') return 'journal';
   return PATH_TO_SCREEN[path] || null;
 }
 
@@ -93,7 +94,7 @@ function loadJson(key, fallback) {
 }
 
 function saveJson(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; }
 }
 
 function tweaksEnabled() {
@@ -113,18 +114,37 @@ function App() {
   const [authReady, setAuthReady] = useState(false);
   const [posts, setPosts] = useState([]);
   const [postsStatus, setPostsStatus] = useState('idle');
-  const [saved, setSaved] = useState([]);
-  const [savedWordDetails, setSavedWordDetails] = useState([]);
-  const [entries, setEntries] = useState([]);
-  const [journalDrafts, setJournalDrafts] = useState([]);
+  const [savedWords, setSavedWords] = useState([]);
+  const [deviceSaves, setDeviceSaves] = useState([]);
+  const [journal, setJournal] = useState({ entries: [], drafts: [] });
+  const journalRef = React.useRef(journal);
   const [libraryOwner, setLibraryOwner] = useState(null);
   const [libraryStatus, setLibraryStatus] = useState('idle');
-  const [journalContext, setJournalContext] = useState(null);
+  const [journalStatus, setJournalStatus] = useState('idle');
+  const [journalContext, setJournalContext] = useState(() => window.history.state?.journalContext || null);
   const [seatOpen, setSeatOpen] = useState(false);
-  const [cloudLibrary, setCloudLibrary] = useState(false);
   const [toast, setToast] = useState(null);
   const showTweaks = tweaksEnabled();
-  const libraryGeneration = React.useRef(0);
+  const accountSession = React.useRef({ id: null, savedRevision: 0, journalRevision: 0 });
+  const libraryRequest = React.useRef(0);
+
+  const observeAccount = useAppCallback((id) => {
+    if (accountSession.current.id === id) return;
+    // A new object also distinguishes signing back in to the same account.
+    accountSession.current = { id, savedRevision: 0, journalRevision: 0 };
+    journalRef.current = { entries: [], drafts: [] };
+    setJournal(journalRef.current);
+    setSavedWords([]);
+    setDeviceSaves([]);
+    setLibraryOwner(null);
+    setLibraryStatus('idle');
+    setJournalStatus('idle');
+  }, []);
+
+  const setAccount = (profile) => {
+    observeAccount(profile?.id || null);
+    setUser(profile);
+  };
 
   // Pro access comes only from the server (users.is_premium, written by the Stripe webhook).
   const isPro = !!user?.is_premium;
@@ -144,63 +164,52 @@ function App() {
   }, [tweaks.startScreen]);
 
   const hydrateLibrary = async (profile, { quiet = false } = {}) => {
-    if (!profile?.id) return;
-    const generation = quiet ? libraryGeneration.current : ++libraryGeneration.current;
-    if (!quiet) setLibraryStatus('loading');
-    const migrated = await migrateLocalLibraryToCloud(profile).catch(() => ({ drafts: readLocalJournalBackup(profile) }));
-    if (generation !== libraryGeneration.current) return;
+    const scope = accountSession.current;
+    if (!profile?.id || scope.id !== profile.id) return;
+    const request = ++libraryRequest.current;
+    const isCurrent = () => accountSession.current === scope && libraryRequest.current === request;
+    const { savedRevision, journalRevision } = scope;
+    const canShowSaved = () => isCurrent() && !scope.savingWord && scope.savedRevision === savedRevision;
+    const canShowJournal = () => isCurrent() && !scope.writingJournal && scope.journalRevision === journalRevision;
+    if (!quiet) {
+      setLibraryStatus('loading');
+      setJournalStatus('loading');
+    }
     const [cloudSaved, cloudEntries] = await Promise.all([
       dbFetchSavedWords(profile.id),
-      dbFetchJournalEntries(profile.id),
+      dbFetchJournalEntries(profile.id, canShowJournal),
     ]);
-    if (generation !== libraryGeneration.current) return;
+    if (!isCurrent()) return;
 
-    if (cloudSaved) {
-      setSavedWordDetails(cloudSaved);
-      setSaved(cloudSaved.map(savedWordKey));
-      setCloudLibrary(true);
-    } else if (!quiet) {
-      setSaved(loadJson(storageKey(profile, 'saved'), []));
-      setSavedWordDetails(loadJson(storageKey(profile, 'saved-word-details'), []));
-      setCloudLibrary(false);
+    if (canShowJournal() && cloudEntries) {
+      const next = mergeJournalLists(cloudEntries, readLocalJournalBackup(profile));
+      journalRef.current = next;
+      setJournal(next);
+      saveJson(storageKey(profile, 'entries-confirmed'), next.entries);
+      setJournalStatus('ready');
+    } else if (canShowJournal() && !quiet) {
+      journalRef.current = { entries: [], drafts: readLocalJournalBackup(profile) };
+      setJournal(journalRef.current);
+      setJournalStatus('error');
     }
+    setLibraryOwner(scope);
 
-    const localBackup = migrated?.drafts || readLocalJournalBackup(profile);
-    if (cloudEntries) {
-      const merged = mergeJournalLists(cloudEntries, localBackup);
-      setEntries(merged.entries);
-      setJournalDrafts(merged.drafts);
-      // Keep the original backup key intact; only refresh a mirror of confirmed cloud rows.
-      saveJson(storageKey(profile, 'entries-confirmed'), merged.entries);
-    } else if (!quiet) {
-      setEntries([]);
-      setJournalDrafts(localBackup);
+    if (canShowSaved() && cloudSaved) {
+      const synced = await migrateLocalSavedWords(profile, cloudSaved, canShowSaved);
+      if (!canShowSaved()) return;
+      setSavedWords(synced);
+      setDeviceSaves(readLocalSavedWords(profile));
+      setLibraryStatus('ready');
+    } else if (canShowSaved() && !quiet) {
+      setDeviceSaves(readLocalSavedWords(profile));
+      setLibraryStatus('error');
     }
-    setLibraryOwner(profile.id);
-    if (cloudEntries || cloudSaved) setLibraryStatus('ready');
-    else if (!quiet) setLibraryStatus('error');
   };
 
+  const currentAccount = accountSession.current;
   useEffect(() => {
-    if (!user) {
-      libraryGeneration.current += 1;
-      setSaved([]);
-      setSavedWordDetails([]);
-      setEntries([]);
-      setJournalDrafts([]);
-      setLibraryOwner(null);
-      setLibraryStatus('idle');
-      setCloudLibrary(false);
-      setJournalContext(null);
-      return;
-    }
-    let active = true;
-    (async () => {
-      if (!active) return;
-      await hydrateLibrary(user);
-    })();
-    return () => { active = false; };
-  }, [user?.id]);
+    if (user) hydrateLibrary(user);
+  }, [user?.id, currentAccount]);
 
   const reloadPosts = async (uid, { quiet = false } = {}) => {
     if (!uid) {
@@ -225,13 +234,14 @@ function App() {
     let checkoutResult = null;
 
     (async () => {
+      const startingScope = accountSession.current;
       try {
         if (isOAuthCallbackUrl()) {
           const params = new URLSearchParams(window.location.search);
           const oauthResult = await handleOAuthCallback();
-          if (oauthResult && active) {
+          if (oauthResult && active && (accountSession.current === startingScope || accountSession.current.id === oauthResult.profile?.id)) {
             const { profile, hasStage } = oauthResult;
-            if (profile) setUser(profile);
+            if (profile) setAccount(profile);
             await reloadPosts(profile?.id || null);
             const nextScreen = params.get('screen') || (hasStage ? 'word' : 'onboarding');
             setScreen(nextScreen);
@@ -242,8 +252,8 @@ function App() {
         }
 
         const profile = await loadCurrentProfile();
-        if (!active) return;
-        if (profile) setUser(profile);
+        if (!active || (accountSession.current !== startingScope && accountSession.current.id !== profile?.id)) return;
+        if (profile) setAccount(profile);
         await reloadPosts(profile?.id || null);
 
         const params = new URLSearchParams(window.location.search);
@@ -263,11 +273,12 @@ function App() {
         setToast('Checkout canceled. You have not been charged.');
       }
       if (checkoutResult === 'success' && active) {
+        const checkoutScope = accountSession.current;
         // The Stripe webhook flips is_premium a few seconds after checkout. Poll for it.
         setToast('Finishing your trial setup…');
-        for (let i = 0; i < 12 && active; i++) {
+        for (let i = 0; i < 12 && active && accountSession.current === checkoutScope; i++) {
           const p = await loadCurrentProfile().catch(() => null);
-          if (p?.is_premium) {
+          if (p?.is_premium && p.id === checkoutScope.id && accountSession.current === checkoutScope) {
             if (active) {
               setUser(p);
               setToast('Welcome to the Table. Your 7-day free trial has started.');
@@ -276,7 +287,7 @@ function App() {
           }
           await wait(1500);
         }
-        if (active) setToast('Your payment is still processing. Refresh in a minute.');
+        if (active && accountSession.current === checkoutScope) setToast('Your payment is still processing. Refresh in a minute.');
       }
     })();
 
@@ -285,12 +296,13 @@ function App() {
       if (!active) return;
       // Token refresh should not clear feeds or flash empty member screens.
       if (evt === 'TOKEN_REFRESHED') return;
+      observeAccount(session?.user?.id || null);
       const request = ++authRequest;
       setTimeout(async () => {
         if (!active || request !== authRequest) return;
         if (session?.user) {
           try {
-            const p = await loadCurrentProfile();
+            const p = await loadCurrentProfile(session.user);
             if (p?.id === session.user.id && active && request === authRequest) {
               setUser(p);
               if (evt === 'SIGNED_IN' || evt === 'USER_UPDATED' || evt === 'INITIAL_SESSION') {
@@ -338,13 +350,13 @@ function App() {
   const navigate = useAppCallback((to, opts = {}) => {
     let target = to;
     if (to === 'signout') {
-      setUser(null);
+      setAccount(null);
       setPosts([]);
       if (isSupabaseConfigured()) signOutUser();
       target = 'landing';
     }
-    if (opts.word) setJournalContext({ word: opts.word });
-    else if (target !== 'journal') setJournalContext(null);
+    const context = target === 'journal' && opts.word ? { word: opts.word } : null;
+    setJournalContext(context);
     const next = target === 'table' ? 'dashboard' : target;
     setScreen(next);
     setTweak('startScreen', next);
@@ -353,9 +365,9 @@ function App() {
     const hash = opts.hash || (next === 'landing' && window.location.hash === '#pricing' ? '#pricing' : '');
     const url = path + hash;
     if (opts.replace) {
-      window.history.replaceState({ screen: next }, '', url);
+      window.history.replaceState({ screen: next, journalContext: context }, '', url);
     } else {
-      window.history.pushState({ screen: next }, '', url);
+      window.history.pushState({ screen: next, journalContext: context }, '', url);
     }
 
     if (next === 'landing' && (hash === '#pricing' || window.location.hash === '#pricing')) {
@@ -382,9 +394,10 @@ function App() {
   }, [authReady, user, screen, navigate]);
 
   useEffect(() => {
-    const onPop = () => {
+    const onPop = (event) => {
       const next = screenFromPathname(window.location.pathname) || 'landing';
       setScreen(next);
+      setJournalContext(next === 'journal' ? event.state?.journalContext || null : null);
       setTweak('startScreen', next);
       if (window.location.hash === '#pricing' && next === 'landing') scrollToPricing();
       if (next === 'dashboard' && window.cdddScrollToWall) {
@@ -419,7 +432,7 @@ function App() {
       return;
     }
     const profile = await loadCurrentProfile();
-    if (profile) setUser(profile);
+    if (profile) setAccount(profile);
     navigate('onboarding');
   };
 
@@ -428,7 +441,7 @@ function App() {
     await signInUser({ email: info.email, password: info.password });
     const profile = await loadCurrentProfile();
     if (!profile) throw new Error('Could not load your profile. Try again.');
-    setUser(profile);
+    setAccount(profile);
     await reloadPosts(profile.id);
     navigate(profile.stage ? 'word' : 'onboarding');
   };
@@ -720,24 +733,44 @@ function App() {
     };
   }, [user, isPro]);
 
-  const onSaveWord = async (w) => {
-    if (!user || libraryOwner !== user.id) return;
-    const key = savedWordKey(w);
-    const has = saved.includes(key);
-    const remainingDetails = savedWordDetails.filter(word => savedWordKey(word) !== key);
-    const nextDetails = has ? remainingDetails : [...remainingDetails, w];
-    const next = has ? saved.filter(x => x !== key) : [...saved, key];
-    setSavedWordDetails(nextDetails);
-    setSaved(next);
-    saveJson(storageKey(user, 'saved-word-details'), nextDetails);
-    saveJson(storageKey(user, 'saved'), next);
-    if (cloudLibrary && w.id) {
-      const res = await dbToggleSavedWord({ userId: user.id, word: w, saved: has });
-      if (!res.ok) setToast('Saved on this device. Cloud sync is not available yet.');
-      else setToast(has ? 'Removed from your library' : 'Saved to your library');
-      return;
+  const libraryReady = !!user && libraryOwner === accountSession.current && libraryOwner?.id === user.id;
+  const visibleDeviceSaves = deviceSaves.filter(local => !savedWords.some(word => word.id === local.id));
+  const saved = [...savedWords, ...visibleDeviceSaves].map(savedWordKey);
+
+  const onSaveWord = async (word) => {
+    if (!libraryReady || libraryStatus === 'loading' || !word.id) return;
+    const scope = accountSession.current;
+    if (scope !== libraryOwner || scope.savingWord) return;
+    scope.savingWord = true;
+    scope.savedRevision += 1;
+    const key = savedWordKey(word);
+    const inCloud = savedWords.some(value => value.id === word.id);
+    const onDevice = visibleDeviceSaves.some(value => value.id === word.id);
+    try {
+      const result = onDevice && !inCloud ? { ok: true } : await dbToggleSavedWord({
+        userId: scope.id, word, saved: inCloud,
+      });
+      if (accountSession.current !== scope) return;
+      if (result.ok) {
+        finishSavedWordImport(user, key);
+        setSavedWords(current => inCloud ? current.filter(value => value.id !== word.id) : onDevice ? current : [word, ...current]);
+        setDeviceSaves(readLocalSavedWords(user));
+        setToast(inCloud || onDevice ? 'Removed from your library' : 'Saved to your library');
+      } else if (inCloud) {
+        setToast('Could not remove this reading. Please try again.');
+      } else {
+        const pendingKey = storageKey(user, 'saved-word-pending');
+        const pending = loadJson(pendingKey, []).filter(value => savedWordKey(value) !== key);
+        if (saveJson(pendingKey, [...pending, word])) {
+          setDeviceSaves(readLocalSavedWords(user));
+          setToast('Saved on this device. Cloud sync is unavailable.');
+        } else {
+          setToast('Could not save this reading. Please try again.');
+        }
+      }
+    } finally {
+      scope.savingWord = false;
     }
-    setToast(has ? 'Removed from your library' : 'Saved to your library');
   };
 
   const onShareWord = async () => {
@@ -745,83 +778,83 @@ function App() {
     if (message) setToast(message);
   };
 
-  const persistJournalBackup = (nextDrafts, nextEntries = entries) => {
-    if (!user) return;
-    // Preserve recoverable drafts separately from confirmed cloud rows.
-    saveJson(storageKey(user, 'entries'), nextDrafts);
-    saveJson(storageKey(user, 'entries-confirmed'), nextEntries.filter((entry) => isUuid(entry.id)));
+  const updateJournal = (scope, profile, next) => {
+    if (accountSession.current !== scope) return;
+    journalRef.current = next;
+    setJournal(next);
+    saveJson(storageKey(profile, 'entries'), next.drafts);
+    saveJson(storageKey(profile, 'entries-confirmed'), next.entries);
   };
 
   const onSaveEntry = async (payload) => {
-    if (!user) return { ok: false, error: { message: 'Sign in to save your journal.' } };
-    if (libraryOwner !== user.id || libraryStatus === 'loading') {
+    if (!libraryReady || journalStatus === 'loading') {
       return { ok: false, error: { message: 'Your journal is still loading. Try again in a moment.' } };
     }
-    const ownerId = user.id;
-    const res = await dbSaveJournalEntry({
-      userId: ownerId,
-      promptText: payload.q,
-      body: payload.text,
-      dailyWordId: payload.daily_word_id || null,
-      promptId: payload.prompt_id || null,
-      source: payload.source || (payload.daily_word_id ? 'daily_word' : 'weekly'),
-      entryDate: isIsoDate(payload.date) ? payload.date : utcDateString(),
-      id: isUuid(payload.id) ? payload.id : null,
-    });
-    if (libraryGeneration.current && user?.id !== ownerId) {
-      return { ok: false, error: { message: 'Your account changed before that save finished.' } };
+    const scope = accountSession.current;
+    if (scope !== libraryOwner || scope.writingJournal) return { ok: false, error: { message: 'A journal change is still saving.' } };
+    const isCurrent = () => accountSession.current === scope;
+    scope.writingJournal = true;
+    scope.journalRevision += 1;
+    try {
+      const res = await dbSaveJournalEntry({
+        userId: scope.id,
+        isCurrent,
+        promptText: payload.q,
+        body: payload.text,
+        dailyWordId: payload.daily_word_id || null,
+        promptId: payload.prompt_id || null,
+        source: payload.source || (payload.daily_word_id ? 'daily_word' : 'weekly'),
+        entryDate: payload.date,
+        id: payload.confirmed ? payload.id : null,
+      });
+      if (!isCurrent()) return { ok: false };
+      if (!res.ok || !res.entry) return res;
+      const current = journalRef.current;
+      updateJournal(scope, user, {
+        entries: payload.confirmed
+          ? current.entries.map(row => row.id === res.entry.id ? res.entry : row)
+          : [res.entry, ...current.entries],
+        drafts: current.drafts.filter(draft => draft.id !== payload.id),
+      });
+      setToast('Saved to your journal');
+      return res;
+    } finally {
+      scope.writingJournal = false;
     }
-    if (!res.ok || !res.entry) {
-      return {
-        ok: false,
-        error: res.error || { message: 'Could not save that entry. Your writing is still here.' },
-      };
-    }
-    const nextEntries = [res.entry, ...entries.filter((row) => row.id !== res.entry.id && row.id !== payload.id)];
-    const nextDrafts = journalDrafts.filter((draft) => (
-      draft.id !== payload.id
-      && !(draft.text === res.entry.text && draft.q === res.entry.q)
-    ));
-    setEntries(nextEntries);
-    setJournalDrafts(nextDrafts);
-    persistJournalBackup(nextDrafts, nextEntries);
-    setToast('Saved to your journal');
-    return { ok: true, entry: res.entry };
   };
 
   const onDeleteEntry = async (entry) => {
-    if (!user || libraryOwner !== user.id || !entry?.id) {
+    if (!libraryReady || !entry?.confirmed) {
       return { ok: false, error: { message: 'Could not delete that entry.' } };
     }
-    if (!isUuid(entry.id)) {
-      setJournalDrafts((drafts) => {
-        const nextDrafts = drafts.filter((draft) => draft.id !== entry.id);
-        persistJournalBackup(nextDrafts, entries);
-        return nextDrafts;
-      });
-      return { ok: true };
+    const scope = accountSession.current;
+    if (scope !== libraryOwner || scope.writingJournal) return { ok: false, error: { message: 'A journal change is still saving.' } };
+    const isCurrent = () => accountSession.current === scope;
+    scope.writingJournal = true;
+    scope.journalRevision += 1;
+    try {
+      const res = await dbDeleteJournalEntry({ userId: scope.id, id: entry.id, isCurrent });
+      if (!isCurrent()) return { ok: false };
+      if (!res.ok) return res;
+      const current = journalRef.current;
+      updateJournal(scope, user, { ...current, entries: current.entries.filter(row => row.id !== entry.id) });
+      setToast('Entry removed');
+      return res;
+    } finally {
+      scope.writingJournal = false;
     }
-    const res = await dbDeleteJournalEntry({ userId: user.id, id: entry.id });
-    if (!res.ok) return res;
-    setEntries((current) => {
-      const next = current.filter((row) => row.id !== entry.id);
-      persistJournalBackup(journalDrafts, next);
-      return next;
-    });
-    setToast('Entry removed');
-    return { ok: true };
   };
 
   const onDismissDraft = (draftId) => {
-    setJournalDrafts((drafts) => {
-      const nextDrafts = drafts.filter((draft) => draft.id !== draftId);
-      persistJournalBackup(nextDrafts, entries);
-      return nextDrafts;
-    });
+    if (!libraryReady) return;
+    const scope = accountSession.current;
+    if (scope !== libraryOwner || scope.writingJournal) return;
+    scope.journalRevision += 1;
+    const current = journalRef.current;
+    updateJournal(scope, user, { ...current, drafts: current.drafts.filter(draft => draft.id !== draftId) });
   };
 
-  const activeUser = user ? { ...user, stage: user.stage || 'seeking' } : null;
-  const libraryReady = !!user && libraryOwner === user.id && libraryStatus !== 'loading';
+  const activeUser = user && accountSession.current.id === user.id ? { ...user, stage: user.stage || 'seeking' } : null;
   const memberHandlers = {
     subscribe: handleSubscribe,
     openSeat: () => setSeatOpen(true),
@@ -903,27 +936,29 @@ function App() {
             onDeleteReply={handleDeleteReply}
           />
         )}
-        {route === 'journal' && (
-          <JournalPage
-            user={activeUser}
-            entries={libraryReady ? entries : []}
-            drafts={libraryReady ? journalDrafts : []}
-            libraryStatus={libraryStatus}
-            journalContext={journalContext}
-            onSaveEntry={onSaveEntry}
-            onDeleteEntry={onDeleteEntry}
-            onDismissDraft={onDismissDraft}
-            onNav={navigate}
-          />
-        )}
-        {route === 'library' && (
+        {(route === 'journal' || route === 'library') && (
           <LibraryPage
-            saved={libraryReady ? saved : []}
-            savedWordDetails={libraryReady ? savedWordDetails : []}
-            entries={libraryReady ? entries : []}
-            libraryStatus={libraryStatus}
+            tab={route}
+            words={libraryReady ? savedWords : []}
+            deviceSaves={libraryReady ? visibleDeviceSaves : []}
+            libraryStatus={libraryReady ? libraryStatus : 'loading'}
             onNav={navigate}
-          />
+          >
+            {route === 'journal' && (
+              <JournalPage
+                key={journalContext?.word?.id || 'weekly'}
+                user={activeUser}
+                entries={libraryReady ? journal.entries : []}
+                drafts={libraryReady ? journal.drafts : []}
+                journalStatus={libraryReady ? journalStatus : 'loading'}
+                journalContext={journalContext}
+                onSaveEntry={onSaveEntry}
+                onDeleteEntry={onDeleteEntry}
+                onDismissDraft={onDismissDraft}
+                onNav={navigate}
+              />
+            )}
+          </LibraryPage>
         )}
       </AppShell>
     );

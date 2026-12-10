@@ -18,7 +18,6 @@
 .app-tabs{display:none}
 .tabbar{display:grid;grid-template-columns:repeat(3,1fr);position:fixed;left:0;right:0;bottom:0;z-index:60;background:rgba(255,251,247,.94);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
 .tabbar.tabbar-four{grid-template-columns:repeat(4,minmax(0,1fr))}
-.tabbar.tabbar-five{grid-template-columns:repeat(5,minmax(0,1fr))}
 .tabbar button{height:54px;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:10.5px;font-weight:700;color:var(--text-3);cursor:pointer;border-radius:12px}
 .tabbar .icon{font-size:22px}
 .tabbar button[aria-current="page"]{color:var(--ink-900)}
@@ -152,11 +151,10 @@
 .reader-next{max-width:820px;margin:72px auto 0;border-top:1px solid var(--line);padding-top:36px}
 
 /* Journal */
-.journal{padding:clamp(28px,5vw,72px) 0 120px}
 .journal-col{max-width:760px;margin:0 auto}
 .back{background:none;border:0;padding:6px 0;font-weight:700;font-size:14.5px;color:var(--text-2);cursor:pointer;display:inline-flex;align-items:center;gap:6px;margin-bottom:28px}
 .back:hover{color:var(--text)}
-.journal h1{font-size:clamp(30px,3.2vw,44px);line-height:1.12;margin:16px 0 36px;text-wrap:pretty}
+.journal-prompt{font-size:clamp(30px,3.2vw,44px);line-height:1.12;margin:16px 0 36px;text-wrap:pretty}
 .sheet{background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r-lg);transition:border-color var(--t-fast),box-shadow var(--t-fast)}
 .sheet:focus-within{border-color:var(--ink-900);box-shadow:0 0 0 4px var(--coral-100)}
 .sheet textarea{display:block;width:100%;min-height:300px;border:0;outline:0;resize:vertical;background:none;padding:28px 30px;font-size:19px;line-height:1.75}
@@ -176,7 +174,10 @@
 .lib{padding:clamp(28px,5vw,72px) 0 120px}
 .lib h1{font-size:var(--fs-h1);margin-bottom:28px}
 .lib-tabs{display:flex;gap:8px;margin-bottom:28px}
-.lib-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.lib-tabs [aria-selected="true"]{background:var(--ink-900);border-color:var(--ink-900);color:#fff}
+.lib-device{margin-top:28px}
+.lib-device h2{margin-bottom:12px}
+.lib-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:16px}
 .lib-item{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:24px;display:flex;flex-direction:column;gap:14px}
 .lib-item .type{font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--gold-700)}
 .lib-item blockquote{font-family:var(--font-display);font-size:22px;line-height:1.25}

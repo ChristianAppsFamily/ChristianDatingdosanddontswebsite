@@ -13,10 +13,9 @@ function AppShell({ user, route, onNav, children }) {
     ['word', 'Daily Word', 'book-open'],
     ['table', 'The Table', 'users'],
     ['checklist', 'Do’s & Don’ts', 'check'],
-    ['journal', 'Journal', 'pen-line'],
     ['library', 'Library', 'library'],
   ];
-  const cur = route === 'dashboard' ? 'table' : route;
+  const cur = route === 'dashboard' ? 'table' : route === 'journal' ? 'library' : route;
   return (
     <div className="app-body">
       <header className="app-top">
@@ -43,7 +42,7 @@ function AppShell({ user, route, onNav, children }) {
       </header>
       {children}
       {route === 'checklist' && <ChecklistPage stage={user.stage} accountId={user.id} checklist={checklist} />}
-      <nav className="tabbar tabbar-five" aria-label="Primary">
+      <nav className="tabbar tabbar-four" aria-label="Primary">
         {tabs.map(([id, l, ic]) => <button key={id} aria-current={cur === id ? 'page' : undefined} onClick={() => onNav(id)}><Icon name={ic} />{l}</button>)}
       </nav>
     </div>
@@ -298,7 +297,7 @@ function JournalPage({
   user,
   entries,
   drafts = [],
-  libraryStatus = 'ready',
+  journalStatus = 'ready',
   journalContext,
   onSaveEntry,
   onDeleteEntry,
@@ -306,23 +305,24 @@ function JournalPage({
   onNav,
 }) {
   const [text, setText] = useState('');
-  const [editingId, setEditingId] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const editingId = editing?.id;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const s = STAGES[user.stage];
   const word = journalContext?.word || null;
-  const q = word?.reflection || WEEKLY_PROMPTS[user.stage].question;
+  const q = editing?.q || word?.reflection || WEEKLY_PROMPTS[user.stage].question;
   const source = word ? 'daily_word' : 'weekly';
-  const loading = libraryStatus === 'loading' || libraryStatus === 'idle';
+  const loading = journalStatus === 'loading' || journalStatus === 'idle';
 
   const beginEdit = (entry) => {
-    setEditingId(entry.id);
+    setEditing(entry);
     setText(entry.text || '');
     setError('');
   };
 
   const cancelEdit = () => {
-    setEditingId(null);
+    setEditing(null);
     setText('');
     setError('');
   };
@@ -334,11 +334,13 @@ function JournalPage({
     setError('');
     const payload = {
       id: editingId,
+      confirmed: !!editing?.confirmed,
       q,
       text: body,
-      date: utcDateString(),
-      daily_word_id: word?.id || null,
-      source,
+      date: editing ? editing.date : utcDateString(),
+      daily_word_id: editing ? editing.daily_word_id : word?.id || null,
+      prompt_id: editing?.prompt_id || null,
+      source: editing ? editing.source : source,
     };
     const res = await onSaveEntry(payload);
     setSaving(false);
@@ -347,7 +349,7 @@ function JournalPage({
       return;
     }
     setText('');
-    setEditingId(null);
+    setEditing(null);
   };
 
   const remove = async (entry) => {
@@ -369,33 +371,23 @@ function JournalPage({
     setError('');
     const res = await onSaveEntry({
       ...draft,
-      id: null,
-      date: utcDateString(),
-      text: draft.text,
+      confirmed: false,
       q: draft.q || q,
-      source: draft.source || source,
-      daily_word_id: draft.daily_word_id || word?.id || null,
     });
     setSaving(false);
-    if (!res?.ok) {
-      setError(res?.error?.message || 'Could not save that draft.');
-      return;
-    }
-    onDismissDraft?.(draft.id);
+    if (!res?.ok) setError(res?.error?.message || 'Could not save that draft.');
   };
 
   return (
-    <main className="journal" data-screen-label="07 Journal">
-      <div className="wrap"><div className="journal-col rise">
-        <button className="back" onClick={() => onNav('word')}><Icon name="arrow-left" />Daily Word</button>
+    <div className="journal-col rise">
         <div className="prompt-card" data-s={user.stage} style={{ background: 'none', padding: 0 }}>
           <span className="lbl">
             <Icon name={word ? 'book-open' : s.icon} />
-            {word ? `Daily Word reflection · ${word.reference || 'Today'}` : `Weekly prompt · ${s.label}`}
+            {editing ? 'Edit journal entry' : word ? `Daily Word reflection · ${word.reference || 'Today'}` : `Weekly prompt · ${s.label}`}
           </span>
         </div>
-        {word && <p className="hint">{todayStr()} · Linked to this Daily Word. Unsaving the word later will not delete this entry.</p>}
-        <h1 className="display">{q}</h1>
+        {word && !editing && <p className="hint">{todayStr()} · Linked to this Daily Word. Unsaving the word later will not delete this entry.</p>}
+        <h2 className="display journal-prompt">{q}</h2>
         <div className="sheet">
           <label htmlFor="j-text" className="sr-only">Your journal entry</label>
           <textarea
@@ -466,71 +458,86 @@ function JournalPage({
             ))}
           </section>
         )}
-        {!loading && libraryStatus === 'error' && entries.length === 0 && drafts.length === 0 && (
+        {!loading && journalStatus === 'error' && entries.length === 0 && drafts.length === 0 && (
           <p className="hint" role="status">Could not load your journal right now. Try refreshing.</p>
         )}
-        {!loading && libraryStatus === 'ready' && entries.length === 0 && drafts.length === 0 && (
+        {!loading && journalStatus === 'ready' && entries.length === 0 && drafts.length === 0 && (
           <p className="hint">No entries yet. Write above and tap Save entry.</p>
         )}
-      </div></div>
-    </main>
+    </div>
   );
 }
 
-function LibraryPage({ saved, savedWordDetails, entries, libraryStatus = 'ready', onNav }) {
+function LibraryPage({ tab, words, deviceSaves, libraryStatus, onNav, children }) {
+  const showingJournal = tab === 'journal';
   const loading = libraryStatus === 'loading' || libraryStatus === 'idle';
-  const words = saved.map(key => savedWordDetails.find(w => w && savedWordKey(w) === key)
-    || DAILY_WORDS.find(w => w.reference === key)).filter(Boolean);
-  const linked = (word) => entries.filter(e => e.daily_word_id && word.id && e.daily_word_id === word.id);
+  const hasSaves = words.length > 0 || deviceSaves.length > 0;
+  const tabs = [{ id: 'library', label: 'Saved Words' }, { id: 'journal', label: 'Journal' }];
+  const onTabKey = event => {
+    const target = {
+      ArrowLeft: showingJournal ? 'library' : 'journal',
+      ArrowRight: showingJournal ? 'library' : 'journal',
+      Home: 'library',
+      End: 'journal',
+    }[event.key];
+    if (!target) return;
+    event.preventDefault();
+    if (target !== tab) onNav(target);
+    document.getElementById('library-tab-' + target)?.focus();
+  };
+
   return (
     <main className="lib" data-screen-label="08 Library">
       <div className="wrap">
         <h1 className="display">Library</h1>
-        <p className="hint">Saved Daily Words and journal entries connected to them. Write in Journal.</p>
-        {loading && (
-          <p className="hint" role="status">Loading your library…</p>
-        )}
-        {!loading && words.length > 0 && (
-          <div className="lib-list">
-            {words.map(w => (
-              <article className="lib-item" key={savedWordKey(w)}>
-                <span className="type">{w.type}</span>
-                <blockquote>{w.body}</blockquote>
-                <div className="row"><p className="word-ref"><b>{w.reference}</b>{w.translation}</p></div>
-                {linked(w).map((e) => (
-                  <div className="entry" key={e.id} style={{ marginTop: 12 }}>
-                    <time>{formatEntryDate(e.date)} · Journal</time>
-                    <p>{e.text}</p>
-                    <q>{e.q}</q>
-                  </div>
-                ))}
-              </article>
-            ))}
-          </div>
-        )}
-        {!loading && libraryStatus === 'error' && words.length === 0 && (
-          <div className="empty lib-empty">
-            <Icon name="bookmark" />
-            <h3>Could not load your library.</h3>
-            <p>Try refreshing the page.</p>
-            <button className="btn btn-line btn-sm" style={{ marginTop: 18 }} onClick={() => onNav('journal')}>
-              <Icon name="pen-line" />Open Journal
+        <div className="lib-tabs" role="tablist" aria-label="Library">
+          {tabs.map(({ id, label }) => (
+            <button key={id} type="button" className="chip" role="tab"
+              id={'library-tab-' + id} aria-controls={'library-panel-' + id}
+              aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
+              onClick={() => { if (tab !== id) onNav(id); }} onKeyDown={onTabKey}>
+              {label}
             </button>
-          </div>
-        )}
-        {!loading && libraryStatus === 'ready' && words.length === 0 && (
-          <div className="empty lib-empty">
-            <Icon name="bookmark" />
-            <h3>Nothing saved yet.</h3>
-            <p>Tap Save on a Daily Word and it lands here.</p>
-            <button className="btn btn-line btn-sm" style={{ marginTop: 18 }} onClick={() => onNav('word')}>Today's reading</button>
-            <button className="btn btn-line btn-sm" style={{ marginTop: 12 }} onClick={() => onNav('journal')}>
-              <Icon name="pen-line" />Open Journal
-            </button>
-          </div>
-        )}
+          ))}
+        </div>
+        <section role="tabpanel" id="library-panel-library" aria-labelledby="library-tab-library" tabIndex={0} hidden={showingJournal}>
+          {!showingJournal && <>
+            {loading && <p className="hint" role="status">Loading your saved words…</p>}
+            {libraryStatus === 'error' && <p className="hint" role="status">Could not sync your saved words. Try refreshing.</p>}
+            {words.length > 0 && <div className="lib-list">{words.map(word => <SavedWordCard key={word.id} word={word} />)}</div>}
+            {deviceSaves.length > 0 && (
+              <section className="lib-device" aria-labelledby="library-device-heading">
+                <h2 id="library-device-heading">On this device</h2>
+                <div className="lib-list">
+                  {deviceSaves.map(word => <SavedWordCard key={savedWordKey(word)} word={word} />)}
+                </div>
+              </section>
+            )}
+            {!loading && libraryStatus === 'ready' && !hasSaves && (
+              <div className="empty lib-empty">
+                <Icon name="bookmark" />
+                <h3>Nothing saved yet.</h3>
+                <p>Tap Save on a Daily Word and it lands here.</p>
+                <button className="btn btn-line btn-sm" onClick={() => onNav('word')}>Today's reading</button>
+              </div>
+            )}
+          </>}
+        </section>
+        <section role="tabpanel" id="library-panel-journal" aria-labelledby="library-tab-journal" tabIndex={0} hidden={!showingJournal}>
+          {children}
+        </section>
       </div>
     </main>
+  );
+}
+
+function SavedWordCard({ word }) {
+  return (
+    <article className="lib-item">
+      {word.type && <span className="type">{word.type}</span>}
+      {word.body && <blockquote>{word.body}</blockquote>}
+      <p className="word-ref"><b>{word.reference || 'Saved reading'}</b>{word.translation && ` · ${word.translation}`}</p>
+    </article>
   );
 }
 
