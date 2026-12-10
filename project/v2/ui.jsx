@@ -64,6 +64,10 @@ function Filters({ value, onChange }) {
   );
 }
 
+function isDailyWordPost(post) {
+  return !!(post && (post.daily_word_id || post.category === 'word'));
+}
+
 /* disabled: preview/teaser, nothing happens. locked: free member, tapping prompts the trial. */
 function ReactionRow({ item, small, locked, disabled, onReact }) {
   return REACTIONS.map(r => (
@@ -75,12 +79,28 @@ function ReactionRow({ item, small, locked, disabled, onReact }) {
   ));
 }
 
-function PostItem({ post, onReact, onReply, onReplyReact, locked = false, teaser = false, hideActions = false }) {
+function PostItem({
+  post,
+  onReact,
+  onReply,
+  onReplyReact,
+  locked = false,
+  replyLocked = locked,
+  teaser = false,
+  hideActions = false,
+}) {
   const [open, setOpen] = useState(false);
+  const [focusReply, setFocusReply] = useState(false);
   const replies = post.replies || [];
   const interactive = !teaser;
   const kind = KINDS[post.category];
   const toggle = () => interactive && setOpen(v => !v);
+  const beginReply = (e) => {
+    e.stopPropagation();
+    if (!interactive) return;
+    setOpen(true);
+    setFocusReply(true);
+  };
   return (
     <article className={'post' + (interactive && !open ? ' clickable' : '')} data-open={open}
       onClick={() => interactive && !open && setOpen(true)}>
@@ -99,17 +119,30 @@ function PostItem({ post, onReact, onReply, onReplyReact, locked = false, teaser
       {!hideActions && (
         <div className="actions">
           <ReactionRow item={post} locked={locked} disabled={teaser} onReact={k => onReact && onReact(post.id, k)} />
+          <button type="button" className="reply-action" disabled={teaser} onClick={beginReply}>
+            <Icon name="message-circle" />Reply
+          </button>
           <button className="replies-btn" aria-expanded={open} disabled={teaser} onClick={e => { e.stopPropagation(); toggle(); }}>
-            <Icon name="message-circle" />{replies.length} {replies.length === 1 ? 'Reply' : 'Replies'}
+            {replies.length} {replies.length === 1 ? 'reply' : 'replies'}
           </button>
         </div>
       )}
-      {open && <Replies post={post} locked={locked} onReply={onReply} onReplyReact={onReplyReact} />}
+      {open && (
+        <Replies
+          post={post}
+          locked={locked}
+          replyLocked={replyLocked}
+          focusInput={focusReply}
+          onFocusHandled={() => setFocusReply(false)}
+          onReply={onReply}
+          onReplyReact={onReplyReact}
+        />
+      )}
     </article>
   );
 }
 
-function Replies({ post, locked, onReply, onReplyReact }) {
+function Replies({ post, locked, replyLocked = locked, focusInput = false, onFocusHandled, onReply, onReplyReact }) {
   const [all, setAll] = useState(false);
   const list = post.replies || [];
   const shown = all ? list : list.slice(0, 3);
@@ -128,17 +161,28 @@ function Replies({ post, locked, onReply, onReplyReact }) {
         </div>
       ))}
       {!all && hidden > 0 && <button className="more-link" onClick={() => setAll(true)}>See {hidden} more {hidden === 1 ? 'reply' : 'replies'}</button>}
-      <ReplyBox locked={locked} onSubmit={t => onReply && onReply(post.id, t)} />
+      <ReplyBox
+        locked={replyLocked}
+        focusInput={focusInput}
+        onFocusHandled={onFocusHandled}
+        onSubmit={t => onReply && onReply(post.id, t)}
+      />
     </div>
   );
 }
 
-function ReplyBox({ locked, onSubmit }) {
+function ReplyBox({ locked, onSubmit, focusInput = false, onFocusHandled }) {
   const [text, setText] = useState('');
+  const inputRef = useRef(null);
   const MAX = 280;
+  useEffect(() => {
+    if (!focusInput || locked) return;
+    inputRef.current?.focus();
+    onFocusHandled?.();
+  }, [focusInput, locked, onFocusHandled]);
   if (locked) return (
     <div className="reply-locked">
-      <span>Replying is for members on the 7-day free trial.</span>
+      <span>Replying on prayer, praise, and wisdom posts is for Pro members.</span>
       <a href="#" onClick={e => { e.preventDefault(); window.dispatchEvent(new CustomEvent('cddd:subscribe', { detail: { plan: 'annual' } })); }}>Start free trial →</a>
     </div>
   );
@@ -146,9 +190,15 @@ function ReplyBox({ locked, onSubmit }) {
   const left = MAX - text.length;
   return (
     <div className="reply-box">
-      <input value={text} maxLength={MAX} placeholder="Share encouragement..." aria-label="Write a reply"
+      <input
+        ref={inputRef}
+        value={text}
+        maxLength={MAX}
+        placeholder="Share encouragement..."
+        aria-label="Write a reply"
         onChange={e => setText(e.target.value.replace(/@/g, ''))}
-        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }} />
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
+      />
       {text && <span className={'reply-count' + (left <= 40 ? ' warn' : '')} aria-live="polite">{left}</span>}
       <button className="btn btn-primary btn-sm" disabled={!text.trim()} onClick={submit}>Post</button>
     </div>
@@ -256,4 +306,4 @@ function greeting(d = new Date()) {
 }
 const todayStr = (d = new Date()) => d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
-Object.assign(window, { STAGES, STAGE_ORDER, KINDS, REACTIONS, APP_STORE_URL, Icon, Mono, Brand, StageBadge, Filters, ReactionRow, PostItem, Replies, ReplyBox, Composer, UpgradeCard, SeatInvite, AppBanner, Toast, greeting, todayStr });
+Object.assign(window, { STAGES, STAGE_ORDER, KINDS, REACTIONS, APP_STORE_URL, Icon, Mono, Brand, StageBadge, Filters, ReactionRow, PostItem, Replies, ReplyBox, Composer, UpgradeCard, SeatInvite, AppBanner, Toast, greeting, todayStr, isDailyWordPost });

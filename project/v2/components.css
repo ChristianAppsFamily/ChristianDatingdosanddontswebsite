@@ -92,9 +92,13 @@ i,em{font-style:normal}
 .react[disabled]{cursor:default}
 .react-sm{height:32px;padding:0 11px 0 10px;font-size:12.5px;gap:6px}
 .react-sm .icon{font-size:14px}
-.replies-btn{margin-left:auto;background:none;border:0;height:38px;padding:0 6px;font-size:13.5px;font-weight:700;color:var(--text-2);display:inline-flex;align-items:center;gap:7px;cursor:pointer;border-radius:8px}
-.replies-btn:hover{color:var(--text)}
-.replies-btn .icon{font-size:16px}
+.reply-action{margin-left:auto;background:none;border:0;height:38px;padding:0 8px;font-size:13.5px;font-weight:700;color:var(--text-2);display:inline-flex;align-items:center;gap:7px;cursor:pointer;border-radius:8px}
+.reply-action:hover{color:var(--text)}
+.reply-action .icon{font-size:16px}
+.reply-action[disabled]{cursor:default;opacity:.6}
+.replies-btn{background:none;border:0;height:38px;padding:0 6px;font-size:13.5px;font-weight:700;color:var(--text-3);display:inline-flex;align-items:center;gap:4px;cursor:pointer;border-radius:8px}
+.replies-btn:hover{color:var(--text-2)}
+.replies-btn[disabled]{cursor:default;opacity:.6}
 .replies{margin-top:20px;padding-top:6px;border-top:1px solid var(--line);animation:rise var(--t-base) var(--ease-out) both}
 .reply{padding:16px 0 14px 18px;margin-left:4px;position:relative}
 .reply+.reply{border-top:1px dashed var(--line)}

@@ -102,16 +102,24 @@ function AppCard() {
   );
 }
 
+function filterTablePosts(posts, filter) {
+  if (filter === 'all') return posts;
+  if (filter === 'word') return posts.filter(isDailyWordPost);
+  // Stage chips: only posts authored by members in that stage.
+  return posts.filter((p) => p.stage === filter);
+}
+
 function TablePage({ user, isPro, posts, postsStatus = 'idle', saved, libraryStatus = 'ready', onSave, onShare, h, onNav }) {
   const [filter, setFilter] = useState('all');
   const { word, loading, failed } = useDailyWord();
-  const list = filter === 'all'
-    ? posts
-    : filter === 'word'
-      ? posts.filter(p => p.daily_word_id || p.category === 'word')
-      : posts.filter(p => p.stage === filter);
+  const list = filterTablePosts(posts, filter);
   const feedLoading = postsStatus === 'loading' || postsStatus === 'idle';
   const wordSaved = word && libraryStatus !== 'loading' && saved.includes(savedWordKey(word));
+  const filterLabel = filter === 'all'
+    ? null
+    : filter === 'word'
+      ? 'Daily Word'
+      : (STAGES[filter] || {}).label;
   return (
     <main className="tbl" data-screen-label={isPro ? '04 The Table (Pro)' : '04 The Table (free member)'}>
       <div className="wrap">
@@ -146,13 +154,20 @@ function TablePage({ user, isPro, posts, postsStatus = 'idle', saved, librarySta
               ? <Composer user={user} onSubmit={h.post} />
               : <UpgradeCard onSubscribe={h.subscribe} trialUsed={!!user.subscription_status} />}
             <div className="feed-wrap">
-              <div className="feed">
+              <div className="feed" data-filter={filter}>
                 {feedLoading && posts.length === 0 && (
                   <p className="hint" role="status">Loading The Table…</p>
                 )}
                 {list.map(p => (
                   <div key={p.id}>
-                    <PostItem post={p} locked={!isPro} onReact={h.react} onReply={h.reply} onReplyReact={h.replyReact} />
+                    <PostItem
+                      post={p}
+                      locked={!isPro}
+                      replyLocked={!(isPro || isDailyWordPost(p))}
+                      onReact={h.react}
+                      onReply={h.reply}
+                      onReplyReact={h.replyReact}
+                    />
                   </div>
                 ))}
                 {!feedLoading && list.length === 0 && (
@@ -160,7 +175,15 @@ function TablePage({ user, isPro, posts, postsStatus = 'idle', saved, librarySta
                     ? <div className="empty"><Icon name="message-circle" /><h3>Could not load The Table.</h3><p>Try refreshing the page.</p></div>
                     : posts.length === 0
                       ? <div className="empty"><Icon name="message-circle" /><h3>The Table is just getting started.</h3><p>{isPro ? 'Be the first to share a prayer or a praise.' : 'Posts from members will appear here.'}</p></div>
-                      : <div className="empty"><Icon name="message-circle" /><h3>Nothing in this filter yet.</h3><p>Try another filter, or check back soon.</p></div>
+                      : (
+                        <div className="empty">
+                          <Icon name="message-circle" />
+                          <h3>{filterLabel ? `Nothing in ${filterLabel} yet.` : 'Nothing in this filter yet.'}</h3>
+                          <p>{filter === 'word'
+                            ? 'Comments from Daily Word will show up here.'
+                            : 'Try another filter, or check back soon.'}</p>
+                        </div>
+                      )}
                 )}
               </div>
             </div>

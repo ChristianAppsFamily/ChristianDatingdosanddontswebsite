@@ -525,7 +525,13 @@ function App() {
   };
 
   const handleReply = (postId, body) => {
-    if (!requirePro()) return;
+    const parent = posts.find((p) => p.id === postId);
+    // Free members may reply only on Daily Word posts; Pro may reply anywhere.
+    const freeWordReply = isDailyWordPost(parent);
+    if (!isPro && !freeWordReply) {
+      requirePro();
+      return;
+    }
     const tempId = 'r-' + Date.now();
     const newReply = {
       id: tempId,

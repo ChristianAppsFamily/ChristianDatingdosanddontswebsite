@@ -1,6 +1,6 @@
 # Migration apply gate
 
-`0004_daily_word_comments.sql` and `0005_saved_words_and_journal.sql` are ready to apply **only after Spencer explicitly approves production SQL**.
+`0004_daily_word_comments.sql`, `0005_saved_words_and_journal.sql`, and `0006_free_daily_word_replies.sql` are ready to apply **only after Spencer explicitly approves production SQL**.
 
 Do **not** run `supabase db push` against production (`rprxrikowttufcmlbijy`). Remote CLI history is empty even though earlier objects exist; `db push` would re-attempt `0001`–`0003` and fail or conflict.
 
@@ -42,23 +42,31 @@ Published Daily Word on prod: at least one row (`2026-12-10`, Proverbs 4:23).
 1. **Skip** `0001`, `0002`, `0003`.
 2. SQL Editor → paste and run the full file [`0004_daily_word_comments.sql`](0004_daily_word_comments.sql) (ends with `notify pgrst, 'reload schema'`).
 3. SQL Editor → paste and run the full file [`0005_saved_words_and_journal.sql`](0005_saved_words_and_journal.sql).
-4. If PostgREST still caches old schema:
+4. SQL Editor → paste and run the full file [`0006_free_daily_word_replies.sql`](0006_free_daily_word_replies.sql) (after 0004).
+5. If PostgREST still caches old schema:
 
 ```sql
 notify pgrst, 'reload schema';
 ```
 
-5. Only after steps 2–4 succeed, align CLI history (metadata only — does not re-run SQL):
+6. Only after steps 2–5 succeed, align CLI history (metadata only — does not re-run SQL):
 
 ```bash
 supabase link --project-ref rprxrikowttufcmlbijy
-supabase migration repair --status applied 0001 0002 0003 0004 0005
+supabase migration repair --status applied 0001 0002 0003 0004 0005 0006
 supabase migration list
 ```
 
+## Free Daily Word replies (0006)
+
+Free members may insert into `post_replies` **only** when the parent `community_posts` row has a published `daily_word_id` (`date <= UTC today`). Pro may reply on any post. Reactions remain Pro-only.
+
+Apply **after** 0004 (needs `daily_word_id` on posts). Do not apply to production without explicit approval; verify on local Supabase first.
+
 ## Post-apply checks
 
-- Free: linked Daily Word comment succeeds; unlinked `category=word` API insert fails; prayer/reply/react fail.
+- Free: linked Daily Word comment succeeds; unlinked `category=word` API insert fails; prayer/react fail.
+- Free: reply on a Daily Word post succeeds; reply on prayer/praise/wisdom fails.
 - Pro: Table post / reply / react OK (including unlinked `word` if used).
 - Free: Journal + saved words OK; checklist still loads.
 - REST: `community_posts?select=id,daily_word_id` no `42703`; `saved_words` / `reflections` no `PGRST205`.
