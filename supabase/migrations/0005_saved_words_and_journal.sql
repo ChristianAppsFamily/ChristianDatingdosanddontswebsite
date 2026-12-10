@@ -125,4 +125,6 @@ create policy reflections_delete_own on public.reflections
   for delete to authenticated
   using (user_id = (select auth.uid()));
 
+notify pgrst, 'reload schema';
+
 commit;
