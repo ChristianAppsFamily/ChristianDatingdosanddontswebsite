@@ -91,7 +91,7 @@ function DailyWordPage({ user, onNav }) {
             Join Christians in dating, engagement, and starting over. Free to join.
           </p>
           <button className="btn btn-primary" onClick={() => onNav('signup')}>Join the community</button>
-          <p style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--text-3)' }}>Posting, replying, and journaling are part of Pro: 7 days free, then $6.99/mo or $49/yr.</p>
+          <p style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--text-3)' }}>Posting and replying at The Table are part of Pro: 7 days free, then $7.99/mo or $69/yr. Journal stays free.</p>
         </div>
       </main>
     </PageShell>

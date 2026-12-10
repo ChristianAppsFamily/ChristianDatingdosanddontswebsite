@@ -116,6 +116,9 @@ function App() {
   const [savedWordDetails, setSavedWordDetails] = useState([]);
   const [entries, setEntries] = useState([]);
   const [libraryOwner, setLibraryOwner] = useState(null);
+  const [journalContext, setJournalContext] = useState(null);
+  const [seatOpen, setSeatOpen] = useState(false);
+  const [cloudLibrary, setCloudLibrary] = useState(false);
   const [toast, setToast] = useState(null);
   const showTweaks = tweaksEnabled();
 
@@ -142,12 +145,35 @@ function App() {
       setSavedWordDetails([]);
       setEntries([]);
       setLibraryOwner(null);
+      setCloudLibrary(false);
+      setJournalContext(null);
       return;
     }
-    setSaved(loadJson(storageKey(user, 'saved'), []));
-    setSavedWordDetails(loadJson(storageKey(user, 'saved-word-details'), []));
-    setEntries(loadJson(storageKey(user, 'entries'), []));
-    setLibraryOwner(user.id);
+    let active = true;
+    (async () => {
+      await migrateLocalLibraryToCloud(user).catch(() => {});
+      const [cloudSaved, cloudEntries] = await Promise.all([
+        dbFetchSavedWords(user.id),
+        dbFetchJournalEntries(user.id),
+      ]);
+      if (!active) return;
+      if (cloudSaved) {
+        setSavedWordDetails(cloudSaved);
+        setSaved(cloudSaved.map(savedWordKey));
+        setCloudLibrary(true);
+      } else {
+        setSaved(loadJson(storageKey(user, 'saved'), []));
+        setSavedWordDetails(loadJson(storageKey(user, 'saved-word-details'), []));
+        setCloudLibrary(false);
+      }
+      if (cloudEntries) {
+        setEntries(cloudEntries);
+      } else {
+        setEntries(loadJson(storageKey(user, 'entries'), []));
+      }
+      setLibraryOwner(user.id);
+    })();
+    return () => { active = false; };
   }, [user?.id, user?.email, user?.name]);
 
   const reloadPosts = async (uid) => {
@@ -171,7 +197,7 @@ function App() {
             const { profile, hasStage } = oauthResult;
             if (profile) setUser(profile);
             await reloadPosts(profile?.id || null);
-            const nextScreen = params.get('screen') || (hasStage ? 'dashboard' : 'onboarding');
+            const nextScreen = params.get('screen') || (hasStage ? 'word' : 'onboarding');
             setScreen(nextScreen);
             setTweak('startScreen', nextScreen);
             clearOAuthUrlParams();
@@ -266,6 +292,8 @@ function App() {
       if (isSupabaseConfigured()) signOutUser();
       target = 'landing';
     }
+    if (opts.word) setJournalContext({ word: opts.word });
+    else if (target !== 'journal') setJournalContext(null);
     const next = target === 'table' ? 'dashboard' : target;
     setScreen(next);
     setTweak('startScreen', next);
@@ -351,7 +379,7 @@ function App() {
     if (!profile) throw new Error('Could not load your profile. Try again.');
     setUser(profile);
     await reloadPosts(profile.id);
-    navigate(profile.stage ? 'dashboard' : 'onboarding');
+    navigate(profile.stage ? 'word' : 'onboarding');
   };
 
   const handleForgotPassword = async (email) => {
@@ -366,12 +394,12 @@ function App() {
     const row = await updateUserRow(profile.id, { stage });
     setUser({ ...profile, stage: row.stage });
     await reloadPosts(profile.id);
-    navigate('dashboard');
+    navigate('word');
   };
 
-  const requirePro = (message = 'Start your 7-day free trial to join in.') => {
+  const requirePro = () => {
     if (isPro) return true;
-    setToast(message);
+    setSeatOpen(true);
     return false;
   };
 
@@ -397,8 +425,10 @@ function App() {
     dbToggleReaction({ postId, userId: user.id, kind, current: prevReaction }).catch(console.error);
   };
 
-  const handleSubmitPost = ({ body, category, stage }) => {
-    if (!requirePro()) return;
+  const handleSubmitPost = ({ body, category, stage, dailyWordId = null }) => {
+    // Free members may only create Daily Word comments (top-level, with daily_word_id).
+    const isWordComment = category === 'word' && !!dailyWordId;
+    if (!isWordComment && !requirePro()) return;
     const tempId = 'me-' + Date.now();
     const newPost = {
       id: tempId,
@@ -407,6 +437,7 @@ function App() {
       time: 'just now',
       stage: stage || user.stage,
       category,
+      daily_word_id: dailyWordId,
       body,
       reactions: { praying: 0, with_you: 0, amen: 0 },
       userReaction: null,
@@ -415,15 +446,15 @@ function App() {
     setPosts(prev => [newPost, ...prev]);
     dbCreatePost({
       userId: user.id, name: user.name, location: user.city,
-      stage: stage || user.stage, category, body,
+      stage: stage || user.stage, category, body, dailyWordId,
     })
       .then(savedPost => {
-        if (savedPost) {
+        if (savedPost && savedPost.id) {
           setPosts(prev => prev.map(p => (p.id === tempId ? savedPost : p)));
-          setToast('Shared with the Table');
+          setToast(isWordComment ? 'Comment shared' : 'Shared with the Table');
         } else {
           setPosts(prev => prev.filter(p => p.id !== tempId));
-          setToast('Could not share that. Please try again.');
+          setToast(savedPost?.error?.message || 'Could not share that. Please try again.');
         }
       })
       .catch(err => {
@@ -431,6 +462,15 @@ function App() {
         setPosts(prev => prev.filter(p => p.id !== tempId));
         setToast('Could not share that. Please try again.');
       });
+  };
+
+  const handleWordComment = ({ word, body }) => {
+    handleSubmitPost({
+      body,
+      category: 'word',
+      stage: user.stage,
+      dailyWordId: word.id,
+    });
   };
 
   const handleReply = (postId, body) => {
@@ -527,17 +567,23 @@ function App() {
     };
   }, [user, isPro]);
 
-  const onSaveWord = (w) => {
+  const onSaveWord = async (w) => {
     if (!user || libraryOwner !== user.id) return;
     const key = savedWordKey(w);
     const has = saved.includes(key);
-    const next = has ? saved.filter(x => x !== key) : [...saved, key];
     const remainingDetails = savedWordDetails.filter(word => savedWordKey(word) !== key);
     const nextDetails = has ? remainingDetails : [...remainingDetails, w];
-    saveJson(storageKey(user, 'saved-word-details'), nextDetails);
-    saveJson(storageKey(user, 'saved'), next);
+    const next = has ? saved.filter(x => x !== key) : [...saved, key];
     setSavedWordDetails(nextDetails);
     setSaved(next);
+    saveJson(storageKey(user, 'saved-word-details'), nextDetails);
+    saveJson(storageKey(user, 'saved'), next);
+    if (cloudLibrary && w.id) {
+      const res = await dbToggleSavedWord({ userId: user.id, word: w, saved: has });
+      if (!res.ok) setToast('Saved on this device. Cloud sync is not available yet.');
+      else setToast(has ? 'Removed from your library' : 'Saved to your library');
+      return;
+    }
     setToast(has ? 'Removed from your library' : 'Saved to your library');
   };
 
@@ -546,15 +592,28 @@ function App() {
     if (message) setToast(message);
   };
 
-  const onSaveEntry = (e) => {
+  const onSaveEntry = async (e) => {
     if (!user || libraryOwner !== user.id) return;
-    if (!requirePro('Journaling is part of Pro. Start your 7-day free trial.')) return;
+    const localEntry = { ...e, id: e.id || ('local-' + Date.now()) };
     setEntries(x => {
-      const next = [e, ...x];
-      if (user) saveJson(storageKey(user, 'entries'), next);
-      setToast('Saved to your reflections');
+      const next = [localEntry, ...x];
+      saveJson(storageKey(user, 'entries'), next);
       return next;
     });
+    const res = await dbSaveJournalEntry({
+      userId: user.id,
+      promptText: e.q,
+      body: e.text,
+      dailyWordId: e.daily_word_id || null,
+      source: e.source || (e.daily_word_id ? 'daily_word' : 'weekly'),
+      entryDate: e.date,
+    });
+    if (res.ok && res.id) {
+      setEntries(x => x.map(row => row.id === localEntry.id ? { ...row, id: res.id } : row));
+      setToast('Saved to your journal');
+    } else {
+      setToast('Saved on this device. Cloud journal sync is not available yet.');
+    }
   };
 
   const activeUser = user ? { ...user, stage: user.stage || 'seeking' } : null;
@@ -612,13 +671,29 @@ function App() {
           />
         )}
         {route === 'word' && (
-          <WordPage user={activeUser} isPro={isPro} saved={libraryReady ? saved : []} onSave={onSaveWord} onShare={onShareWord} onNav={navigate} onSubscribe={handleSubscribe} />
+          <WordPage
+            user={activeUser}
+            isPro={isPro}
+            posts={posts}
+            saved={libraryReady ? saved : []}
+            onSave={onSaveWord}
+            onShare={onShareWord}
+            onNav={navigate}
+            onSubscribe={handleSubscribe}
+            onComment={handleWordComment}
+          />
         )}
         {route === 'journal' && (
-          <JournalPage user={activeUser} isPro={isPro} entries={libraryReady ? entries : []} onSaveEntry={onSaveEntry} onNav={navigate} onSubscribe={handleSubscribe} />
+          <JournalPage
+            user={activeUser}
+            entries={libraryReady ? entries : []}
+            journalContext={journalContext}
+            onSaveEntry={onSaveEntry}
+            onNav={navigate}
+          />
         )}
         {route === 'library' && (
-          <LibraryPage isPro={isPro} saved={libraryReady ? saved : []} savedWordDetails={libraryReady ? savedWordDetails : []} entries={libraryReady ? entries : []} onNav={navigate} onSubscribe={handleSubscribe} />
+          <LibraryPage saved={libraryReady ? saved : []} savedWordDetails={libraryReady ? savedWordDetails : []} entries={libraryReady ? entries : []} onNav={navigate} />
         )}
       </AppShell>
     );
@@ -628,6 +703,12 @@ function App() {
     <div>
       {view}
       <Toast msg={toast} />
+      <SeatInvite
+        open={seatOpen}
+        onClose={() => setSeatOpen(false)}
+        onSubscribe={handleSubscribe}
+        trialUsed={!!user?.subscription_status}
+      />
       {showTweaks && (
         <TweaksPanel title="Tweaks">
           <TweakSection label="Jump to screen" />
@@ -638,8 +719,9 @@ function App() {
               { value: 'landing', label: 'Landing' },
               { value: 'signup', label: 'Sign up' },
               { value: 'onboarding', label: 'Onboard' },
-              { value: 'dashboard', label: 'The Table' },
               { value: 'word', label: 'Daily Word' },
+              { value: 'dashboard', label: 'The Table' },
+              { value: 'checklist', label: "Do's & Don'ts" },
               { value: 'journal', label: 'Journal' },
               { value: 'library', label: 'Library' },
             ]}

@@ -1,6 +1,6 @@
 /* config.jsx — backend wiring: Supabase client + auth/payment helpers
 
-   Supabase is live for this site (project: Christian Dating Coach AI / website schema).
+   Shared Supabase project for website + iOS + Android (rprxrikowttufcmlbijy).
    Stripe runs entirely server-side (Edge Functions). Price IDs and secret keys live in
    Supabase secrets, never in this file. See BACKEND.md.
    Optional overrides: window.__CDDD_CONFIG__ = { SUPABASE_URL, ... } before this script.

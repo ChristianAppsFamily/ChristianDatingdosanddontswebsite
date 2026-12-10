@@ -1,6 +1,5 @@
-# Linked project for Christian Dating Do's & Don'ts website schema
-# (hosted on tgacfeisoaonzushuugh until a dedicated free project slot is free)
-project_id = "tgacfeisoaonzushuugh"
+# Shared Supabase project for website + iOS + Android
+project_id = "rprxrikowttufcmlbijy"
 
 [auth]
 enabled = true

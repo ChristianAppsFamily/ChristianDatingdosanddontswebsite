@@ -34,13 +34,13 @@ function Hero({ onNav, post }) {
       <div className="wrap hero-grid">
         <div className="rise">
           <p className="mk-mark">A small Christian community</p>
-          <h1 className="display">Real people talking honestly about dating and faith.</h1>
-          <p className="hero-sub">A verse every morning, a question every week, and believers who will pray for you and seek to encourage you.</p>
+          <h1 className="display">Grow in faith. Date with purpose. Find your people.</h1>
+          <p className="hero-sub">A verse every morning, a private Journal, and believers encouraging one another about dating and faith.</p>
           <div className="hero-cta">
             <button className="btn btn-primary" onClick={() => onNav('signup')}>Join free <Icon name="arrow-right" /></button>
             <a className="btn btn-text" href="#what-you-get">Learn more</a>
           </div>
-          <p className="hero-fine">Free to join. Add posting and journaling with a 7-day free trial, then $6.99/mo or $49/yr.</p>
+          <p className="hero-fine">Free to join. Daily Word, Journal, and reading The Table stay free. Join the conversation with Pro: 7 days free, then $7.99/mo or $69/yr.</p>
           <div className="hero-proof">
             <span className="stage-dots" aria-hidden="true">{STAGE_ORDER.map(s => <span key={s} style={{ background: `var(--${s}-dot)` }}></span>)}</span>
             <span>For those seeking, dating, engaged, or starting over.</span>
@@ -143,25 +143,25 @@ function Features({ posts }) {
 }
 
 function Pricing({ onNav }) {
-  const includes = ['Daily Word every morning, free', 'Read the whole Table, free', 'Save words to your Library, free', 'Post, react, reply, and journal with Pro'];
+  const includes = ['Daily Word every morning, free', 'Private Journal, free', 'Read the whole Table, free', 'Post, react, and reply with Pro'];
   return (
     <section className="mk-section" id="pricing" style={{ paddingTop: 0 }}>
       <div className="wrap">
         <div className="mk-head">
-          <div><p className="sec-label">Pricing</p><h2 className="display">$6.99 a month. Or $49 a year.</h2></div>
-          <p>Joining is free. Pro adds posting, reacting, replying, and the weekly prompt journal, with a 7-day free trial (card required, cancel anytime). We do not gate Scripture.</p>
+          <div><p className="sec-label">Pricing</p><h2 className="display">$7.99 a month. Or $69 a year.</h2></div>
+          <p>Joining is free, including your private Journal. Pro unlocks full participation at The Table, with a 7-day free trial (card required, cancel anytime). We do not gate Scripture.</p>
         </div>
         <div className="pricing">
           <div className="plan">
             <div className="plan-top"><span className="plan-name">Monthly</span></div>
-            <div className="plan-price"><b>$6.99</b><span>per month</span></div>
-            <p className="plan-line">7 days free, then $6.99 a month.</p>
+            <div className="plan-price"><b>$7.99</b><span>per month</span></div>
+            <p className="plan-line">7 days free, then $7.99 a month.</p>
             <button className="btn btn-line btn-block" onClick={() => onNav('signup')}>Join free, try Pro monthly</button>
           </div>
           <div className="plan plan-featured inverse">
-            <div className="plan-top"><span className="plan-name">Annual</span><span className="plan-badge">Best value · save 42%</span></div>
-            <div className="plan-price"><b>$49</b><span>per year</span></div>
-            <p className="plan-line">7 days free, then $49 a year. About five months free.</p>
+            <div className="plan-top"><span className="plan-name">Annual</span><span className="plan-badge">Best value · save ~28%</span></div>
+            <div className="plan-price"><b>$69</b><span>per year</span></div>
+            <p className="plan-line">7 days free, then $69 a year. About $5.75 a month.</p>
             <button className="btn btn-primary btn-block" onClick={() => onNav('signup')}>Join free, try Pro annual</button>
           </div>
           <ul className="plan-includes">{includes.map(t => <li key={t}><Icon name="check" />{t}</li>)}</ul>

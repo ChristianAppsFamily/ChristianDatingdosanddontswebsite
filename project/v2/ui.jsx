@@ -47,12 +47,16 @@ function StageBadge({ stage, large }) {
 }
 
 function Filters({ value, onChange }) {
-  const opts = [{ id: 'all', label: 'All' }, ...STAGE_ORDER.map(id => ({ id, label: STAGES[id].label }))];
+  const opts = [
+    { id: 'all', label: 'All' },
+    { id: 'word', label: 'Daily Word' },
+    ...STAGE_ORDER.map(id => ({ id, label: STAGES[id].label })),
+  ];
   return (
-    <div className="filters" role="toolbar" aria-label="Filter by life stage">
+    <div className="filters" role="toolbar" aria-label="Filter The Table">
       {opts.map(o => (
         <button key={o.id} className="chip" aria-pressed={value === o.id} onClick={() => onChange(o.id)} data-s={o.id}>
-          {o.id !== 'all' && <span className="dot" style={{ background: 'var(--stage-dot)' }}></span>}
+          {o.id !== 'all' && o.id !== 'word' && <span className="dot" style={{ background: 'var(--stage-dot)' }}></span>}
           {o.label}
         </button>
       ))}
@@ -181,12 +185,12 @@ function Composer({ user, onSubmit }) {
   );
 }
 
-/* Shown to free members in place of a Pro feature (the composer, the journal). */
+/* Shown to free members in place of a Pro Table feature (composer / reply / react). */
 function UpgradeCard({
   onSubscribe,
   trialUsed = false,
-  title = 'Join the conversation',
-  body = 'Reading the Table is free. Posting, reacting, replying, and journaling are for members.',
+  title = 'Grab your seat at The Table and join the conversation today!',
+  body = 'Connect with Christians navigating dating, relationships, and faith together. Share your story, encourage others, and be part of the conversation.',
 }) {
   return (
     <section className="upgrade-card" aria-labelledby="up-h">
@@ -198,12 +202,29 @@ function UpgradeCard({
           {trialUsed ? ' Your membership renews until you cancel.' : ' Start with 7 days free.'}
         </p>
         <div className="row">
-          <button className="btn btn-primary btn-sm" onClick={() => onSubscribe('annual')}>{trialUsed ? 'Rejoin' : 'Start free trial'} · $49/year</button>
-          <button className="btn btn-line btn-sm" onClick={() => onSubscribe('monthly')}>$6.99/month</button>
+          <button className="btn btn-primary btn-sm" onClick={() => onSubscribe('annual')}>{trialUsed ? 'Rejoin' : 'Start free trial'} · $69/year</button>
+          <button className="btn btn-line btn-sm" onClick={() => onSubscribe('monthly')}>$7.99/month</button>
         </div>
-        <small>{trialUsed ? 'Cancel anytime from Manage billing.' : '7-day free trial. Card required. Cancel anytime.'}</small>
+        <small>{trialUsed ? 'Cancel anytime from Manage billing.' : '7-day free trial. Card required. Cancel anytime. Save about 28% with annual.'}</small>
       </div>
     </section>
+  );
+}
+
+function SeatInvite({ open, onClose, onSubscribe, trialUsed = false }) {
+  if (!open) return null;
+  return (
+    <div className="seat-invite" role="dialog" aria-modal="true" aria-labelledby="seat-h" onClick={onClose}>
+      <div className="seat-invite-card" onClick={e => e.stopPropagation()}>
+        <button className="icon-btn seat-invite-close" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
+        <UpgradeCard
+          onSubscribe={(plan) => { onSubscribe(plan); onClose(); }}
+          trialUsed={trialUsed}
+          title="Grab your seat at The Table and join the conversation today!"
+          body="Connect with Christians navigating dating, relationships, and faith together. Share your story, encourage others, and be part of the conversation. Journal and reading The Table stay free."
+        />
+      </div>
+    </div>
   );
 }
 
@@ -237,4 +258,4 @@ function greeting(d = new Date()) {
 }
 const todayStr = (d = new Date()) => d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
-Object.assign(window, { STAGES, STAGE_ORDER, KINDS, REACTIONS, APP_STORE_URL, Icon, Mono, Brand, StageBadge, Filters, ReactionRow, PostItem, Replies, ReplyBox, Composer, UpgradeCard, AppBanner, Toast, greeting, todayStr });
+Object.assign(window, { STAGES, STAGE_ORDER, KINDS, REACTIONS, APP_STORE_URL, Icon, Mono, Brand, StageBadge, Filters, ReactionRow, PostItem, Replies, ReplyBox, Composer, UpgradeCard, SeatInvite, AppBanner, Toast, greeting, todayStr });
