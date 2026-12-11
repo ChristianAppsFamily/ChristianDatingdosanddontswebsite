@@ -9,7 +9,7 @@ const DEFAULT_TWEAKS = /*EDITMODE-BEGIN*/{
 const MEMBER_ROUTES = ['dashboard', 'table', 'word', 'journal', 'library', 'checklist'];
 const GUARDED_ROUTES = [...MEMBER_ROUTES, 'onboarding'];
 const TRIAL_PLAN_ROUTES = ['signup', 'login', 'forgot', 'onboarding'];
-const HOME_SECTION_HASHES = ['#pricing', '#what-you-get', '#feature-daily-word', '#feature-weekly-question', '#the-table'];
+const HOME_SECTION_HASHES = ['#pricing', '#what-you-get', '#feature-daily-word', '#feature-weekly-question', '#the-table', '#download-app'];
 
 const SCREEN_PATHS = {
   landing: '/',

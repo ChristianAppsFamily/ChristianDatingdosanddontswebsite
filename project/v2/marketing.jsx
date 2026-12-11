@@ -262,6 +262,49 @@ function PlanBenefits({ benefits }) {
   );
 }
 
+function StoreBadges() {
+  return (
+    <div className="store-badges">
+      <a href={APP_STORE_URL} aria-label="Download on the App Store">
+        <img src="/uploads/home/app-store.svg" alt="" width="120" height="40" loading="lazy" />
+      </a>
+      {CONFIG.PLAY_STORE_URL && (
+        <a href={CONFIG.PLAY_STORE_URL} aria-label="Get it on Google Play">
+          <img src="/uploads/home/google-play.png" alt="" width="564" height="168" loading="lazy" />
+        </a>
+      )}
+    </div>
+  );
+}
+
+function HomeAppDownloads() {
+  return (
+    <section className="home-section home-app-downloads" id="download-app" aria-labelledby="home-app-title">
+      <div className="home-wrap home-app-layout">
+        <div className="home-app-copy">
+          <h2 className="display" id="home-app-title">Staying connected. Wherever you go.</h2>
+          <p>Daily Scripture, shared wisdom and a community in your pocket.</p>
+          <StoreBadges />
+        </div>
+        <div className="home-app-phones">
+          <div className="home-app-phone home-app-phone-primary">
+            <HomepagePhoto
+              photo={{ file: 'app-daily-word', alt: 'Daily Word screen with Proverbs 4:23 and its reflection' }}
+              sizes="(max-width: 767px) 150px, 220px"
+            />
+          </div>
+          <div className="home-app-phone home-app-phone-secondary">
+            <HomepagePhoto
+              photo={{ file: 'app-the-table', alt: 'The Table screen with dating stage filters and community posts' }}
+              sizes="(max-width: 767px) 130px, 194px"
+            />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function HomeInvitation({ onNav }) {
   return (
     <section className="home-section home-invitation" aria-labelledby="home-invitation-title">
@@ -290,7 +333,6 @@ function homeLink(onNav, target, options) {
 function Landing({ onNav, onStartTrial, activeMember, trialUsed, authReady }) {
   return (
     <div className="home" data-screen-label="01 Landing">
-      <AppBanner />
       <header className="home-header">
         <div className="home-wrap">
           <Brand size={38} onClick={() => onNav('landing', { hash: '' })} />
@@ -313,6 +355,7 @@ function Landing({ onNav, onStartTrial, activeMember, trialUsed, authReady }) {
         <HomeFeatures />
         <HomeTable onNav={onNav} />
         <HomeMembership onNav={onNav} onStartTrial={onStartTrial} activeMember={activeMember} trialUsed={trialUsed} authReady={authReady} />
+        <HomeAppDownloads />
         <HomeInvitation onNav={onNav} />
       </main>
       <SiteFooter onNav={onNav} />
@@ -357,6 +400,10 @@ function SiteFooter({ onNav }) {
               ))}</ul>
             </nav>
           ))}
+        </div>
+        <div className="foot-download">
+          <p className="foot-heading">Download the app</p>
+          <StoreBadges />
         </div>
         <div className="foot-base">
           <span>Copyright © 2014–2026 Christian App Empire LLC</span>

@@ -395,26 +395,6 @@ function SeatInvite({ open, onClose, onSubscribe, trialUsed = false }) {
   );
 }
 
-const BANNER_KEY = 'cddd:appBannerDismissed';
-function AppBanner() {
-  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(BANNER_KEY) === '1'; } catch (e) { return false; } });
-  if (hidden) return null;
-  return (
-    <div className="app-banner" role="region" aria-label="App download">
-      <div className="home-wrap">
-        <button type="button" className="icon-btn" aria-label="Dismiss app download banner" onClick={() => { try { localStorage.setItem(BANNER_KEY, '1'); } catch (e) {} setHidden(true); }}><Icon name="x" /></button>
-        <p><Icon name="smartphone" />Get the app</p>
-        <div className="app-banner-platforms">
-          <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer">iOS download</a>
-          {CONFIG.PLAY_STORE_URL
-            ? <a href={CONFIG.PLAY_STORE_URL} target="_blank" rel="noopener noreferrer">Android download</a>
-            : <span>Android · Coming soon</span>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function Toast({ msg }) {
   if (!msg) return null;
   return <div className="toast" role="status"><Icon name="check" />{msg}</div>;
@@ -430,4 +410,4 @@ function greeting(d = new Date()) {
 }
 const todayStr = (d = new Date()) => d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
-Object.assign(window, { STAGES, STAGE_ORDER, KINDS, REACTIONS, APP_STORE_URL, Icon, Mono, Brand, StageBadge, Filters, ReactionRow, PostItem, Replies, ReplyBox, Composer, UpgradeCard, SeatInvite, AppBanner, Toast, greeting, todayStr, isDailyWordPost });
+Object.assign(window, { STAGES, STAGE_ORDER, KINDS, REACTIONS, APP_STORE_URL, Icon, Mono, Brand, StageBadge, Filters, ReactionRow, PostItem, Replies, ReplyBox, Composer, UpgradeCard, SeatInvite, Toast, greeting, todayStr, isDailyWordPost });
