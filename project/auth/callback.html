@@ -118,8 +118,13 @@
           callbackFailed();
           return;
         }
+        const plan = currentTrialPlan(callbackQuery);
+        if (plan && result.hasStage) {
+          window.location.replace('/?plan=' + plan + '#pricing');
+          return;
+        }
         const next = result.hasStage ? '/dashboard' : '/onboarding';
-        window.location.replace(next + '?oauth=1');
+        window.location.replace(next + '?oauth=1' + (plan ? '&plan=' + plan : ''));
       } catch {
         callbackFailed();
       }

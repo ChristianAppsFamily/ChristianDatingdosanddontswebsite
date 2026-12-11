@@ -8,6 +8,7 @@ const DEFAULT_TWEAKS = /*EDITMODE-BEGIN*/{
 
 const MEMBER_ROUTES = ['dashboard', 'table', 'word', 'journal', 'library', 'checklist'];
 const GUARDED_ROUTES = [...MEMBER_ROUTES, 'onboarding'];
+const TRIAL_PLAN_ROUTES = ['signup', 'login', 'forgot', 'onboarding'];
 
 const SCREEN_PATHS = {
   landing: '/',
@@ -71,9 +72,10 @@ function scrollToTableFeed() {
   }, 150);
 }
 
-function scrollToPricing() {
+function scrollToHomeSection(id = 'pricing') {
   setTimeout(() => {
-    document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth' });
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById(id)?.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth' });
   }, 120);
 }
 
@@ -244,6 +246,11 @@ function App() {
             if (profile) setAccount(profile);
             await reloadPosts(profile?.id || null);
             const nextScreen = params.get('screen') || (hasStage ? 'word' : 'onboarding');
+            const plan = currentTrialPlan(params);
+            if (plan && nextScreen === 'onboarding') {
+              navigate('onboarding', { plan, replace: true });
+              return;
+            }
             setScreen(nextScreen);
             setTweak('startScreen', nextScreen);
             clearOAuthUrlParams();
@@ -361,8 +368,11 @@ function App() {
     setScreen(next);
     setTweak('startScreen', next);
 
-    const path = pathFromScreen(next);
-    const hash = opts.hash || (next === 'landing' && window.location.hash === '#pricing' ? '#pricing' : '');
+    const currentScreen = screenFromPathname(window.location.pathname);
+    const carriedPlan = TRIAL_PLAN_ROUTES.includes(currentScreen) && TRIAL_PLAN_ROUTES.includes(next) ? currentTrialPlan() : null;
+    const plan = opts.plan || carriedPlan;
+    const path = pathFromScreen(next) + (plan ? '?plan=' + plan : '');
+    const hash = opts.hash ?? (next === 'landing' && window.location.hash === '#pricing' ? '#pricing' : '');
     const url = path + hash;
     if (opts.replace) {
       window.history.replaceState({ screen: next, journalContext: context }, '', url);
@@ -370,8 +380,8 @@ function App() {
       window.history.pushState({ screen: next, journalContext: context }, '', url);
     }
 
-    if (next === 'landing' && (hash === '#pricing' || window.location.hash === '#pricing')) {
-      scrollToPricing();
+    if (next === 'landing' && hash === '#pricing') {
+      scrollToHomeSection();
     } else if (next === 'dashboard' && window.cdddScrollToWall) {
       window.cdddScrollToWall = false;
       scrollToTableFeed();
@@ -399,7 +409,9 @@ function App() {
       setScreen(next);
       setJournalContext(next === 'journal' ? event.state?.journalContext || null : null);
       setTweak('startScreen', next);
-      if (window.location.hash === '#pricing' && next === 'landing') scrollToPricing();
+      if (['#pricing', '#what-you-get'].includes(window.location.hash) && next === 'landing') {
+        scrollToHomeSection(window.location.hash.slice(1));
+      }
       if (next === 'dashboard' && window.cdddScrollToWall) {
         window.cdddScrollToWall = false;
         scrollToTableFeed();
@@ -410,13 +422,14 @@ function App() {
   }, [setTweak]);
 
   useEffect(() => {
-    if (window.location.hash !== '#pricing') return;
+    const hash = window.location.hash;
+    if (!['#pricing', '#what-you-get'].includes(hash)) return;
     const pathScreen = screenFromPathname(window.location.pathname);
-    if (pathScreen && pathScreen !== 'landing') {
+    if (hash === '#pricing' && pathScreen && pathScreen !== 'landing') {
       window.location.href = '/#pricing';
       return;
     }
-    if (screen === 'landing') scrollToPricing();
+    if (screen === 'landing') scrollToHomeSection(hash.slice(1));
   }, [screen]);
 
   const handleSignup = async (info) => {
@@ -443,7 +456,11 @@ function App() {
     if (!profile) throw new Error('Could not load your profile. Try again.');
     setAccount(profile);
     await reloadPosts(profile.id);
-    navigate(profile.stage ? 'word' : 'onboarding');
+    if (profile.stage && currentTrialPlan()) {
+      navigate('landing', { plan: currentTrialPlan(), hash: '#pricing' });
+    } else {
+      navigate(profile.stage ? 'word' : 'onboarding');
+    }
   };
 
   const handleForgotPassword = async (email) => {
@@ -458,7 +475,9 @@ function App() {
     const row = await updateUserRow(profile.id, { stage });
     setUser({ ...profile, stage: row.stage });
     await reloadPosts(profile.id);
-    navigate('word');
+    const plan = currentTrialPlan();
+    if (plan) navigate('landing', { plan, hash: '#pricing' });
+    else navigate('word');
   };
 
   const requirePro = () => {
@@ -722,6 +741,11 @@ function App() {
     if (!res.ok) setToast(res.message);
   };
 
+  const handleHomepageTrial = (plan) => {
+    if (!user) navigate('signup', { plan });
+    else handleSubscribe(plan);
+  };
+
   useEffect(() => {
     const onSubscribe = (e) => handleSubscribe(e.detail?.plan);
     const onBilling = () => handleBilling();
@@ -870,7 +894,7 @@ function App() {
 
   let view;
   if (screen === 'landing') {
-    view = <Landing onNav={navigate} posts={EXAMPLE_POSTS} />;
+    view = <Landing onNav={navigate} onStartTrial={handleHomepageTrial} activeMember={isPro} trialUsed={!!user?.subscription_status} authReady={authReady} />;
   } else if (screen === 'daily-word') {
     view = <DailyWordPage user={user} onNav={navigate} />;
   } else if (screen === 'our-story') {

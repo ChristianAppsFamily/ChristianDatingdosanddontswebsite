@@ -111,7 +111,7 @@ async function signUpUser({ email, password, name, city }) {
     password,
     options: {
       data: { name, city },
-      emailRedirectTo: (typeof window !== 'undefined' ? window.location.origin : '') + '/auth/callback',
+      emailRedirectTo: getOAuthRedirectUrl(),
     },
   });
   if (error) throw error;
@@ -138,8 +138,16 @@ async function signOutUser() {
   try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { console.error('[auth] signOut', e); }
 }
 
+function currentTrialPlan(search = window.location.search) {
+  const plan = new URLSearchParams(search).get('plan');
+  return plan === 'monthly' || plan === 'annual' ? plan : null;
+}
+
 function getOAuthRedirectUrl() {
-  return window.location.origin + '/auth/callback';
+  const url = new URL('/auth/callback', window.location.origin);
+  const plan = currentTrialPlan();
+  if (plan) url.searchParams.set('plan', plan);
+  return url.href;
 }
 
 async function signInWithGoogle() {

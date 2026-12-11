@@ -1,247 +1,368 @@
-/* marketing.jsx — landing page */
-function LifestylePhoto({ src, alt }) {
-  return <img src={src} alt={alt} loading="lazy" decoding="async" />;
+/* Public homepage */
+const HOME_PHOTOS = {
+  friends: { file: 'hero-friends', alt: 'Friends laughing together on a picnic blanket in a sunlit park', wide: true },
+  morning: { file: 'hero-morning', alt: 'An open Bible, journal and coffee in the morning light' },
+  conversation: { file: 'hero-conversation', alt: 'A couple talking together on a garden bench' },
+  meal: { file: 'hero-meal', alt: 'Friends sharing a meal outside' },
+  seeking: { file: 'season-seeking', alt: 'A woman taking a quiet moment on a wooded trail' },
+  dating: { file: 'season-dating', alt: 'A couple talking as they walk through a park' },
+  engaged: { file: 'season-engaged', alt: 'A couple laughing together on a patio' },
+  starting: { file: 'season-starting', alt: 'A man looking out from a bench in the sunlight' },
+  journal: { file: 'feature-journal', alt: 'An open journal and Bible resting on warm linen' },
+  gathering: { file: 'feature-table', alt: 'Friends sharing tea and conversation at a table' },
+  table: { file: 'community-table', alt: 'Friends talking over a meal at a dining table' },
+  invitation: { file: 'closing-friends', alt: 'Friends enjoying dinner together on a shaded porch' },
+};
+
+function HomepagePhoto({ photo, sizes, eager = false }) {
+  const root = '/uploads/home/' + photo.file;
+  const widths = photo.wide ? [480, 880, 1440] : [360, 720];
+  return (
+    <img
+      src={root + '-' + widths[0] + '.webp'}
+      srcSet={widths.map(width => root + '-' + width + '.webp ' + width + 'w').join(', ')}
+      sizes={sizes}
+      alt={photo.alt}
+      loading={eager ? 'eager' : 'lazy'}
+      fetchPriority={eager ? 'high' : undefined}
+      decoding={eager ? 'auto' : 'async'}
+    />
+  );
 }
 
-function Landing({ onNav, posts }) {
+function HeroGallery() {
+  const photos = [HOME_PHOTOS.friends, HOME_PHOTOS.morning, HOME_PHOTOS.conversation, HOME_PHOTOS.meal];
+  const track = useRef(null);
+  const [active, setActive] = useState(0);
+
+  const goTo = index => {
+    const slide = track.current?.children[index];
+    if (!slide) return;
+    const root = track.current;
+    const offset = slide.getBoundingClientRect().left - root.getBoundingClientRect().left;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    root.scrollTo({
+      left: root.scrollLeft + offset - (root.clientWidth - slide.clientWidth) / 2,
+      behavior: reduceMotion ? 'instant' : 'smooth',
+    });
+  };
+
+  const trackScroll = () => {
+    const root = track.current;
+    const middle = root.getBoundingClientRect().left + root.clientWidth / 2;
+    const distances = Array.from(root.children, slide => {
+      const rect = slide.getBoundingClientRect();
+      return Math.abs(rect.left + rect.width / 2 - middle);
+    });
+    setActive(distances.indexOf(Math.min(...distances)));
+  };
+
+  const onKeys = event => {
+    let target = active;
+    if (event.key === 'ArrowLeft') target -= 1;
+    else if (event.key === 'ArrowRight') target += 1;
+    else if (event.key === 'Home') target = 0;
+    else if (event.key === 'End') target = photos.length - 1;
+    else return;
+    event.preventDefault();
+    goTo(Math.min(photos.length - 1, Math.max(0, target)));
+  };
+
   return (
-    <div data-screen-label="01 Landing">
-      <AppBanner />
-      <header className="mk-nav">
-        <div className="wrap">
-          <Brand onClick={() => onNav('landing')} />
-          <nav className="mk-nav-actions" aria-label="Account">
-            <button className="btn btn-text btn-sm" onClick={() => onNav('login')}>Sign in</button>
-            <button className="btn btn-primary btn-sm" onClick={() => onNav('signup')}>Join free</button>
+    <div className="home-gallery" role="region" aria-roledescription="carousel" aria-label="Scenes of faith and friendship" onKeyDown={onKeys}>
+      <div className="home-gallery-frame">
+        <div className="home-gallery-track" id="home-gallery-track" ref={track} onScroll={trackScroll}>
+          {photos.map((photo, index) => (
+            <div className="home-slide" key={photo.file} role="group" aria-roledescription="slide" aria-label={(index + 1) + ' of ' + photos.length}>
+              <HomepagePhoto photo={photo} sizes="(min-width: 1260px) 1180px, (min-width: 768px) calc(100vw - 80px), calc(100vw - 40px)" eager={index === 0} />
+            </div>
+          ))}
+        </div>
+        <div className="home-gallery-arrows">
+          <button type="button" aria-label="Previous photograph" aria-controls="home-gallery-track" disabled={active === 0} onClick={() => goTo(active - 1)}>
+            <Icon name="chevron-left" />
+          </button>
+          <button type="button" aria-label="Next photograph" aria-controls="home-gallery-track" disabled={active === photos.length - 1} onClick={() => goTo(active + 1)}>
+            <Icon name="chevron-right" />
+          </button>
+        </div>
+      </div>
+      <div className="home-gallery-dots" role="group" aria-label="Choose a photograph">
+        {photos.map((photo, index) => (
+          <button type="button" key={photo.file} aria-label={photo.alt}
+            aria-controls="home-gallery-track" aria-current={active === index ? 'true' : undefined}
+            onClick={() => goTo(index)}>
+            <span aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+      <span className="sr-only" aria-live="polite">Photograph {active + 1} of {photos.length}</span>
+    </div>
+  );
+}
+
+const HOME_SEASONS = [
+  { title: 'Seeking', description: 'Single and trusting God.', photo: HOME_PHOTOS.seeking, tone: 'butter' },
+  { title: 'Dating', description: 'Building a Christ-centered relationship.', photo: HOME_PHOTOS.dating, tone: 'sage' },
+  { title: 'Engaged', description: 'Preparing for marriage.', photo: HOME_PHOTOS.engaged, tone: 'beige' },
+  { title: 'Starting Over', description: 'Finding hope in a new season.', photo: HOME_PHOTOS.starting, tone: 'cream' },
+];
+
+function RelationshipSeasons() {
+  return (
+    <section className="home-section home-seasons" aria-labelledby="home-seasons-title">
+      <div className="home-wrap">
+        <h2 className="display home-section-title" id="home-seasons-title">Every season has a place here.</h2>
+        <div className="home-season-grid">
+          {HOME_SEASONS.map(({ title, description, photo, tone }) => (
+            <article className={'home-season home-tone-' + tone} key={title}>
+              <div className="home-season-photo">
+                <HomepagePhoto photo={photo} sizes="(min-width: 1240px) 288px, (min-width: 768px) 23vw, calc((100vw - 52px) / 2)" />
+              </div>
+              <div className="home-card-copy">
+                <h3 className="display">{title}</h3>
+                <p>{description}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function HomeFeatures() {
+  const featureSizes = '(min-width: 1280px) 392px, (min-width: 768px) 32vw, 79vw';
+  return (
+    <section className="home-section home-features" id="what-you-get" aria-labelledby="home-features-title">
+      <div className="home-wrap">
+        <div className="home-section-intro">
+          <h2 className="display home-section-title" id="home-features-title">Faith for the everyday.</h2>
+          <p>A little encouragement. A little reflection. A community that understands.</p>
+        </div>
+        <div className="home-feature-grid" tabIndex={0} aria-label="Daily Word, Private Journal and The Table">
+          <article className="home-feature">
+            <figure className="home-feature-media home-scripture">
+              <figcaption>Example Daily Word</figcaption>
+              <blockquote>“Be still, and know that I am God.”</blockquote>
+              <cite>Psalm 46:10</cite>
+            </figure>
+            <div className="home-card-copy">
+              <h3 className="display">Daily Word</h3>
+              <p>Start your day with Scripture and encouragement for your season.</p>
+            </div>
+          </article>
+          <article className="home-feature">
+            <div className="home-feature-media">
+              <HomepagePhoto photo={HOME_PHOTOS.journal} sizes={featureSizes} />
+            </div>
+            <div className="home-card-copy">
+              <h3 className="display">Private Journal</h3>
+              <p>A space to reflect, pray and process what God is teaching you.</p>
+            </div>
+          </article>
+          <article className="home-feature">
+            <div className="home-feature-media">
+              <HomepagePhoto photo={HOME_PHOTOS.gathering} sizes={featureSizes} />
+            </div>
+            <div className="home-card-copy">
+              <h3 className="display">The Table</h3>
+              <p>Ask questions, share your journey and find encouragement from other believers.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function HomeTable({ onNav }) {
+  return (
+    <section className="home-section home-table" id="the-table" aria-labelledby="home-table-title">
+      <div className="home-wrap home-split">
+        <div className="home-table-photo">
+          <HomepagePhoto photo={HOME_PHOTOS.table} sizes="(min-width: 1240px) 584px, (min-width: 768px) 48vw, calc(100vw - 40px)" />
+        </div>
+        <div className="home-table-copy">
+          <p className="home-label">The Table</p>
+          <h2 className="display home-section-title" id="home-table-title">There's a seat for you.</h2>
+          <p>A place for honest conversations, prayer and encouragement from believers who understand.</p>
+          <article className="home-example" aria-label="Example post">
+            <div className="home-example-header">
+              <span className="home-example-avatar" aria-hidden="true">M</span>
+              <div>
+                <p className="home-example-person">Marcus · Seeking</p>
+                <p className="home-example-kind">Prayer Request</p>
+              </div>
+              <p className="home-example-label">Example post</p>
+            </div>
+            <blockquote>“I've been talking to someone and I'm praying for discernment. I want to honor God, whatever the outcome.”</blockquote>
+            <p className="home-example-reactions">Praying · With You · Amen</p>
+          </article>
+          <a className="btn btn-line" href="/dashboard" onClick={homeLink(onNav, 'dashboard')}>Explore The Table <Icon name="arrow-right" /></a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function HomeMembership({ onNav, onStartTrial, activeMember, trialUsed, authReady }) {
+  const [plan, setPlan] = useState(() => currentTrialPlan() || 'annual');
+  const annual = plan === 'annual';
+  const planOptions = [['monthly', 'Monthly'], ['annual', 'Annual']];
+  return (
+    <section className="home-section home-membership" id="pricing" aria-labelledby="home-membership-title">
+      <div className="home-wrap">
+        <div className="home-section-intro">
+          <h2 className="display home-section-title" id="home-membership-title">Come as you are.</h2>
+          <p>Start for free. Upgrade when you're ready to join the conversation.</p>
+        </div>
+        <div className="home-plans">
+          <article className="home-plan">
+            <h3 className="display">Free</h3>
+            <p className="home-price">$0</p>
+            <PlanBenefits benefits={['Daily Word', 'Private Journal', 'Read The Table']} />
+            <a className="btn btn-line btn-block" href="/signup" onClick={homeLink(onNav, 'signup')}>Join free</a>
+          </article>
+          <article className="home-plan home-plan-pro">
+            <h3 className="display">Pro</h3>
+            <p className="home-plan-description">Everything in Free, plus full participation at The Table.</p>
+            <PlanBenefits benefits={['Create posts', 'React and encourage', 'Reply to conversations']} />
+            <fieldset className="home-plan-select">
+              <legend className="sr-only">Billing period</legend>
+              {planOptions.map(([value, label]) => (
+                <label key={value}>
+                  <input type="radio" name="home-billing" value={value} checked={plan === value} onChange={() => setPlan(value)} />
+                  <span className="home-plan-option">{label}</span>
+                </label>
+              ))}
+            </fieldset>
+            <div className="home-plan-cost" aria-live="polite">
+              <p className="home-price">{annual ? '$69' : '$7.99'}<span>/{annual ? 'year' : 'month'}</span></p>
+              {annual && <span className="home-plan-saving">Save 28%</span>}
+            </div>
+            <button type="button" className="btn btn-primary btn-block" disabled={!authReady} onClick={() => onStartTrial(plan)}>
+              {activeMember ? 'Manage billing' : trialUsed ? 'Rejoin Pro' : 'Start 7-day free trial'}
+            </button>
+            {!activeMember && (
+              <p className="home-plan-terms">
+                {trialUsed ? 'Renews at the selected price unless canceled. Cancel anytime.' : '7 days free. Card required. Renews at the selected price unless canceled. Cancel anytime.'}
+                {annual && <span>{trialUsed ? '$69 is billed annually.' : '$69 is billed annually after the trial.'}</span>}
+              </p>
+            )}
+          </article>
+        </div>
+        <p className="home-scripture-promise"><strong>Scripture will always be free.</strong></p>
+      </div>
+    </section>
+  );
+}
+
+function PlanBenefits({ benefits }) {
+  return (
+    <ul className="home-plan-benefits">
+      {benefits.map(benefit => <li key={benefit}><Icon name="check" />{benefit}</li>)}
+    </ul>
+  );
+}
+
+function HomeInvitation({ onNav }) {
+  return (
+    <section className="home-section home-invitation" aria-labelledby="home-invitation-title">
+      <div className="home-wrap home-split">
+        <div className="home-invitation-photo">
+          <HomepagePhoto photo={HOME_PHOTOS.invitation} sizes="(min-width: 1240px) 580px, (min-width: 768px) 48vw, calc(100vw - 40px)" />
+        </div>
+        <div>
+          <h2 className="display home-section-title" id="home-invitation-title">You don't have to do this alone.</h2>
+          <p>Grow in faith, find encouragement and walk through your season with others.</p>
+          <a className="btn btn-ink" href="/signup" onClick={homeLink(onNav, 'signup')}>Join free <Icon name="arrow-right" /></a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function homeLink(onNav, target, options) {
+  return event => {
+    if (!onNav || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onNav(target, options);
+  };
+}
+
+function Landing({ onNav, onStartTrial, activeMember, trialUsed, authReady }) {
+  return (
+    <div className="home" data-screen-label="01 Landing">
+      <header className="home-header">
+        <div className="home-wrap">
+          <Brand size={38} onClick={() => onNav('landing', { hash: '' })} />
+          <nav className="home-header-actions" aria-label="Account">
+            <a href="/login" onClick={homeLink(onNav, 'login')}>Sign in</a>
+            <a className="btn btn-primary" href="/signup" onClick={homeLink(onNav, 'signup')}>Join free</a>
           </nav>
         </div>
       </header>
       <main>
-        <Hero onNav={onNav} post={posts.find(p => p.id === 'p2')} />
-        <TablePreview onNav={onNav} posts={posts} />
-        <Features posts={posts} />
-        <Pricing onNav={onNav} />
-        <FinalCTA onNav={onNav} />
+        <section className="home-hero" aria-labelledby="home-hero-title">
+          <HeroGallery />
+          <div className="home-wrap home-hero-copy">
+            <h1 className="display" id="home-hero-title">Date with purpose.</h1>
+            <p>A Christ-centered community for every season of dating.</p>
+            <a className="btn btn-primary" href="/signup" onClick={homeLink(onNav, 'signup')}>Join free <Icon name="arrow-right" /></a>
+          </div>
+        </section>
+        <RelationshipSeasons />
+        <HomeFeatures />
+        <HomeTable onNav={onNav} />
+        <HomeMembership onNav={onNav} onStartTrial={onStartTrial} activeMember={activeMember} trialUsed={trialUsed} authReady={authReady} />
+        <HomeInvitation onNav={onNav} />
       </main>
       <SiteFooter onNav={onNav} />
     </div>
   );
 }
 
-function Hero({ onNav, post }) {
-  return (
-    <section className="hero">
-      <div className="wrap hero-grid">
-        <div className="rise">
-          <p className="mk-mark">A small Christian community</p>
-          <h1 className="display">Grow in faith. Date with purpose. Find your people.</h1>
-          <p className="hero-sub">A verse every morning, a private Journal, and believers encouraging one another about dating and faith.</p>
-          <div className="hero-cta">
-            <button className="btn btn-primary" onClick={() => onNav('signup')}>Join free <Icon name="arrow-right" /></button>
-            <a className="btn btn-text" href="#what-you-get">Learn more</a>
-          </div>
-          <p className="hero-fine">Free to join. Daily Word, Journal, and reading The Table stay free. Join the conversation with Pro: 7 days free, then $7.99/mo or $69/yr.</p>
-          <div className="hero-proof">
-            <span className="stage-dots" aria-hidden="true">{STAGE_ORDER.map(s => <span key={s} style={{ background: `var(--${s}-dot)` }}></span>)}</span>
-            <span>For those seeking, dating, engaged, or starting over.</span>
-          </div>
-        </div>
-        <div className="hero-media">
-          <div className="photo hero-photo">
-            <LifestylePhoto src="uploads/hero-friends.jpg" alt="Friends laughing together outdoors on a blanket" />
-          </div>
-          {post && (
-            <div className="hero-post">
-              <div className="hero-post-label">Example post</div>
-              <PostItem post={post} teaser />
-            </div>
-          )}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function TablePreview({ onNav, posts }) {
-  const shown = posts.slice(0, 3);
-  return (
-    <section className="mk-table inverse" id="the-table">
-      <div className="wrap mk-table-grid">
-        <div>
-          <p className="sec-label">The Table</p>
-          <h2 className="display">The conversation is already happening.</h2>
-          <p className="mk-table-sub">Real people. First names, sometimes a city. Anonymous when you need it. Built around Scripture.</p>
-          <div className="mk-legend">
-            {STAGE_ORDER.map(s => <div key={s}><StageBadge stage={s} /><p>{STAGES[s].note}</p></div>)}
-          </div>
-        </div>
-        <div className="table-sheet">
-          <div className="table-sheet-head"><h3>The Table</h3><span>Example posts</span></div>
-          {shown.map((p, i) => (
-            <div key={p.id} className={i > 0 ? 'gated' : ''} aria-hidden={i > 0 ? 'true' : undefined}>
-              <PostItem post={p} teaser />
-            </div>
-          ))}
-          <div className="gate">
-            <div className="gate-inner">
-              <p>Join free to read the full Table</p>
-              <button className="btn btn-primary" onClick={() => onNav('signup')}>Join free <Icon name="arrow-right" /></button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function Features({ posts }) {
-  const word = DAILY_WORDS[0];
-  const p = posts.find(x => x.id === 'p6') || posts[0];
-  return (
-    <section className="mk-section" id="what-you-get">
-      <div className="wrap">
-        <div className="mk-head">
-          <div><p className="sec-label">What you get</p><h2 className="display">Three things. That's it.</h2></div>
-          <p>No swiping. No feed. No matching. A daily verse and a community that knows your stage.</p>
-        </div>
-        <div className="feat feat-a">
-          <div>
-            <span className="feat-num">01</span>
-            <h3>A Daily Word</h3>
-            <p>A short scripture, a short note, or a piece of wisdom chosen for where you are right now.</p>
-          </div>
-          <div className="feat-visual">
-            <div className="photo feat-photo">
-              <LifestylePhoto src="uploads/feature-friends.jpg" alt="Two friends embracing in a sunlit field" />
-            </div>
-            <div className="stage-panel panel-gold">
-              <div className="word-preview">
-                <span className="type">{word.type}</span>
-                <blockquote>{word.body}</blockquote>
-                <p className="word-ref"><b>{word.reference}</b>{word.translation}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div className="feat-pair">
-          <div className="feat-card panel-sage">
-            <span className="feat-num">02</span>
-            <h3>The Table</h3>
-            <p>An anonymous community thread. Pray, encourage, and amen one another by first name only.</p>
-            <div className="preview mini-feed"><p className="example-tag">Example post</p><PostItem post={p} teaser /></div>
-          </div>
-          <div className="feat-card panel-plum">
-            <span className="feat-num">03</span>
-            <h3>Stage-aware</h3>
-            <p>Seeking, dating, engaged, or starting over. Filter to people in the same season.</p>
-            <div className="preview stage-stack">{STAGE_ORDER.map(s => <StageBadge key={s} stage={s} large />)}</div>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function Pricing({ onNav }) {
-  const includes = ['Daily Word every morning, free', 'Private Journal, free', 'Read the whole Table, free', 'Post, react, and reply with Pro'];
-  return (
-    <section className="mk-section" id="pricing" style={{ paddingTop: 0 }}>
-      <div className="wrap">
-        <div className="mk-head">
-          <div><p className="sec-label">Pricing</p><h2 className="display">$7.99 a month. Or $69 a year.</h2></div>
-          <p>Joining is free, including your private Journal. Pro unlocks full participation at The Table, with a 7-day free trial (card required, cancel anytime). We do not gate Scripture.</p>
-        </div>
-        <div className="pricing">
-          <div className="plan">
-            <div className="plan-top"><span className="plan-name">Monthly</span></div>
-            <div className="plan-price"><b>$7.99</b><span>per month</span></div>
-            <p className="plan-line">7 days free, then $7.99 a month.</p>
-            <button className="btn btn-line btn-block" onClick={() => onNav('signup')}>Join free, try Pro monthly</button>
-          </div>
-          <div className="plan plan-featured inverse">
-            <div className="plan-top"><span className="plan-name">Annual</span><span className="plan-badge">Best value · save ~28%</span></div>
-            <div className="plan-price"><b>$69</b><span>per year</span></div>
-            <p className="plan-line">7 days free, then $69 a year. About $5.75 a month.</p>
-            <button className="btn btn-primary btn-block" onClick={() => onNav('signup')}>Join free, try Pro annual</button>
-          </div>
-          <ul className="plan-includes">{includes.map(t => <li key={t}><Icon name="check" />{t}</li>)}</ul>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function FinalCTA({ onNav }) {
-  return (
-    <section className="mk-cta">
-      <div className="wrap mk-cta-grid">
-        <div>
-          <p className="mk-mark">Join the Table</p>
-          <h2 className="display">You don't have to do this alone.</h2>
-          <p>Free to join. A verse, a question, and people who will pray with you.</p>
-          <button className="btn btn-ink" onClick={() => onNav('signup')}>Join free <Icon name="arrow-right" /></button>
-        </div>
-        <div className="photo cta-photo">
-          <LifestylePhoto src="uploads/cta-gathering.jpg" alt="Friends sharing tea and laughing together" />
-        </div>
-      </div>
-    </section>
-  );
-}
-
-const FOOTER_LINKS = {
-  'Daily Word': 'daily-word',
-  'The Table': 'dashboard',
-  'Weekly Prompt': 'journal',
-  'Library': 'library',
-  'Our story': 'our-story',
-  'Statement of faith': 'what-we-believe',
-  'Pricing': 'landing#pricing',
-  'Contact': 'mailto:ChristianAppEmpire@gmail.com',
-  'Privacy': 'privacy',
-  'Terms': 'terms',
-  'Community rules': 'community-rules',
-};
+const FOOTER_GROUPS = [
+  ['Community', [
+    ['Daily Word', '/daily-word', 'daily-word'],
+    ['The Table', '/dashboard', 'dashboard'],
+    ['Weekly Prompt', '/library?tab=journal', 'journal'],
+    ['Library', '/library', 'library'],
+  ]],
+  ['About', [
+    ['Our story', '/our-story', 'our-story'],
+    ['Statement of faith', '/what-we-believe', 'what-we-believe'],
+    ['Pricing', '/#pricing', 'landing', { hash: '#pricing' }],
+    ['Contact', 'mailto:ChristianAppEmpire@gmail.com'],
+  ]],
+  ['Legal and privacy', [
+    ['Privacy', '/privacy', 'privacy'],
+    ['Terms', '/terms', 'terms'],
+    ['Community rules', '/community-rules', 'community-rules'],
+  ]],
+];
 
 function SiteFooter({ onNav }) {
-  const cols = [
-    ['Community', ['Daily Word', 'The Table', 'Weekly Prompt', 'Library']],
-    ['About', ['Our story', 'Statement of faith', 'Pricing', 'Contact']],
-    ['Quiet', ['Privacy', 'Terms', 'Community rules']],
-  ];
-  const go = (label) => (e) => {
-    e.preventDefault();
-    const target = FOOTER_LINKS[label];
-    if (!target) return;
-    if (target.startsWith('mailto:')) {
-      window.location.href = target;
-      return;
-    }
-    if (target === 'landing#pricing') {
-      if (onNav) onNav('landing', { hash: '#pricing' });
-      else window.location.href = '/#pricing';
-      return;
-    }
-    if (onNav) onNav(target);
-    else window.location.href = '/' + (target === 'landing' ? '' : target);
-  };
   return (
     <footer className="mk-foot">
       <div className="wrap">
         <div className="foot-grid">
           <div>
-            <Brand size={44} onClick={() => onNav && onNav('landing')} />
-            <p className="foot-blurb">A small community for Christians in dating, engagement, and starting over. Anonymous when you need it. Built around the Word.</p>
+            <Brand size={40} onClick={() => onNav ? onNav('landing', { hash: '' }) : window.location.assign('/')} />
+            <p className="foot-blurb">A Christ-centered community for every season of dating.</p>
           </div>
-          {cols.map(([h, links]) => (
-            <nav className="foot-col" key={h} aria-label={h}>
-              <h4>{h}</h4>
-              <ul>{links.map(l => <li key={l}><a href="#" onClick={go(l)}>{l}</a></li>)}</ul>
+          {FOOTER_GROUPS.map(([heading, links]) => (
+            <nav className="foot-col" key={heading} aria-label={heading}>
+              <p className="foot-heading">{heading}</p>
+              <ul>{links.map(([label, href, target, opts]) => (
+                <li key={label}><a href={href} onClick={target ? homeLink(onNav, target, opts) : undefined}>{label}</a></li>
+              ))}</ul>
             </nav>
           ))}
         </div>
         <div className="foot-base">
-          <span>© {new Date().getFullYear()} Christian App Empire LLC</span>
+          <span>© 2026 Christian App Empire LLC</span>
           <span><q>Plans fail for lack of counsel, but with many advisers they succeed.</q> (Proverbs 15:22)</span>
         </div>
       </div>
@@ -249,4 +370,4 @@ function SiteFooter({ onNav }) {
   );
 }
 
-Object.assign(window, { Landing, SiteFooter, LifestylePhoto });
+Object.assign(window, { Landing, SiteFooter });
