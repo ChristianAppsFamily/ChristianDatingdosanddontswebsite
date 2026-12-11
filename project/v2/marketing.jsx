@@ -137,7 +137,7 @@ function HomeFeatures() {
     <section className="home-section home-features" id="what-you-get" aria-labelledby="home-features-title">
       <div className="home-wrap">
         <div className="home-section-intro">
-          <h2 className="display home-section-title" id="home-features-title">Faith for the everyday.</h2>
+          <h2 className="display home-section-title" id="home-features-title">Keeping God First Daily</h2>
           <p>A little encouragement. A little reflection. A community that understands.</p>
         </div>
         <div className="home-feature-grid" tabIndex={0} aria-label="Daily Word, Private Journal and The Table">
@@ -186,18 +186,6 @@ function HomeTable({ onNav }) {
           <p className="home-label">The Table</p>
           <h2 className="display home-section-title" id="home-table-title">There's a seat for you.</h2>
           <p>A place for honest conversations, prayer and encouragement from believers who understand.</p>
-          <article className="home-example" aria-label="Sample post">
-            <div className="home-example-header">
-              <span className="home-example-avatar" aria-hidden="true">M</span>
-              <div>
-                <p className="home-example-person">Marcus · Seeking</p>
-                <p className="home-example-kind">Prayer Request</p>
-              </div>
-              <p className="home-example-label">Sample post</p>
-            </div>
-            <blockquote>“I've been talking to someone and I'm praying for discernment. I want to honor God, whatever the outcome.”</blockquote>
-            <p className="home-example-reactions">Praying · With You · Amen</p>
-          </article>
           <a className="btn btn-line" href="/dashboard" onClick={homeLink(onNav, 'dashboard')}>Explore The Table <Icon name="arrow-right" /></a>
         </div>
       </div>

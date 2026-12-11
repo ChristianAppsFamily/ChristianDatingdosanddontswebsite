@@ -180,7 +180,7 @@
   background:var(--home-butter);
   color:var(--home-ink);
 }
-.home-label,.home-example-label{font-size:12px;letter-spacing:.075em;font-weight:800}
+.home-label{font-size:12px;letter-spacing:.075em;font-weight:800}
 .home-scripture blockquote{
   font-family:var(--font-display);
   font-size:clamp(20px,2.45vw,34px);
@@ -199,29 +199,7 @@
 .home-table-photo,.home-invitation-photo{overflow:hidden;border-radius:var(--home-image-radius);background:var(--home-cream)}
 .home-table-photo{aspect-ratio:1.18}
 .home-label{margin-bottom:12px;text-transform:uppercase;color:var(--home-muted)}
-.home-example{
-  border-radius:var(--home-radius);
-  background:var(--home-white);
-  border:1px solid var(--home-line);
-  margin:24px 0 22px;
-  padding:18px 20px;
-}
-.home-example-header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.home-example-avatar{
-  display:grid;
-  place-items:center;
-  flex:0 0 36px;
-  height:36px;
-  border-radius:50%;
-  background:var(--home-sage);
-  font-weight:800;
-}
-.home-example-person{font-size:15px;font-weight:800}
-.home-example-kind,.home-example-reactions{font-size:13px;color:var(--home-muted)}
-.home-example-label{margin-left:auto;color:var(--home-muted);letter-spacing:.025em}
-.home-example blockquote{font-size:16px;line-height:1.48;margin:13px 0;text-wrap:pretty}
-.home-example-reactions{padding-top:12px;border-top:1px solid var(--home-line);font-weight:700}
-.home-table .btn{background:var(--home-white)}
+.home-table .btn{margin-top:22px;background:var(--home-white)}
 .home-table .btn:hover{background:var(--home-ink)}
 
 .home-membership{background:var(--home-cream)}
@@ -356,7 +334,6 @@
   .home-table-photo{aspect-ratio:4 / 3}
   .home-table-copy .btn{width:100%}
   .home-table .home-label{margin-top:3px}
-  .home-example{margin-block:18px;padding:14px}
   .home-invitation .home-split>div:last-child{text-align:center}
   .home-invitation .home-split>div>p{margin-inline:auto}
   .home-invitation .btn{width:min(100%,280px)}
