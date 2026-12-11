@@ -28,7 +28,7 @@ function Icon({ name, className = '', label }) {
 }
 
 function Mono({ size = 40 }) {
-  return <span className="mono" style={{ width: size, height: size, fontSize: size * 0.34 }} aria-hidden="true">D<i>&amp;</i>D</span>;
+  return <img className="mono" src="/brand/ampersand.png" width={size} height={size} style={{ width: size, height: size }} alt="" />;
 }
 
 function Brand({ onClick, size = 40, compact = false }) {

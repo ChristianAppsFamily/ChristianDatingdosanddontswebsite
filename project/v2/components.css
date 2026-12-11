@@ -36,8 +36,7 @@ i,em{font-style:normal}
 
 /* Brand */
 .brand{display:inline-flex;align-items:center;gap:12px;background:none;border:0;padding:0;cursor:pointer;color:var(--text);text-decoration:none}
-.mono{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;background:var(--accent);color:var(--ink-900);font-family:var(--font-display);letter-spacing:-.03em;line-height:1;border-radius:28%}
-.mono i{font-style:normal;color:var(--warm-50);margin:0 .02em}
+.mono{display:block;flex-shrink:0}
 .wordmark{display:flex;flex-direction:column;line-height:1;text-align:left}
 .wordmark small{font-size:13.5px;font-weight:700;letter-spacing:.02em;color:var(--ink-900);margin-bottom:3px}
 .wordmark b{font-family:var(--font-display);font-weight:400;font-size:22px;letter-spacing:-.01em}

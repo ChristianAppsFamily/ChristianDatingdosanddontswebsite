@@ -13,8 +13,6 @@
 --dating-dot:#7C6A99;--engaged-fg:#7A3E12;--engaged-bg:#FBE9DC;--engaged-dot:#C77B45;--starting-dot:#5F9271;
 --e-2:0 18px 40px -18px rgba(18,18,18,.28);
 }
-.mono{background:var(--accent);color:var(--ink-900)}
-.mono i{color:var(--ink-900)}
 .inverse .em,.inverse a:not(.btn){color:var(--coral-300)}
 a:not(.btn){color:var(--ink-900)}
 .wordmark i,.wordmark b i,.feat-num{color:var(--ink-900)}

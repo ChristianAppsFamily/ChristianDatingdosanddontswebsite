@@ -57,7 +57,6 @@
 }
 .home .display{font-weight:700;letter-spacing:-.035em}
 .home .wordmark b{font-weight:700;letter-spacing:-.03em}
-.home .mono{font-weight:700}
 .home .btn{min-height:48px;height:auto;padding:12px 24px}
 .home .btn-primary{background:var(--home-ink);color:var(--home-white)}
 .home .btn-primary:hover:not([disabled]){background:#383838;color:var(--home-white)}
