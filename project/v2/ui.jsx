@@ -401,10 +401,15 @@ function AppBanner() {
   if (hidden) return null;
   return (
     <div className="app-banner" role="region" aria-label="App download">
-      <div className="wrap">
-        <button className="icon-btn" aria-label="Dismiss" onClick={() => { try { localStorage.setItem(BANNER_KEY, '1'); } catch (e) {} setHidden(true); }}><Icon name="x" /></button>
-        <p><Icon name="smartphone" />Also on iOS. Get the free app.<span>Use your website account to sign in to the shared app.</span></p>
-        <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer">Download</a>
+      <div className="home-wrap">
+        <button type="button" className="icon-btn" aria-label="Dismiss app download banner" onClick={() => { try { localStorage.setItem(BANNER_KEY, '1'); } catch (e) {} setHidden(true); }}><Icon name="x" /></button>
+        <p><Icon name="smartphone" />Get the app</p>
+        <div className="app-banner-platforms">
+          <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer">iOS download</a>
+          {CONFIG.PLAY_STORE_URL
+            ? <a href={CONFIG.PLAY_STORE_URL} target="_blank" rel="noopener noreferrer">Android download</a>
+            : <span>Android · Coming soon</span>}
+        </div>
       </div>
     </div>
   );

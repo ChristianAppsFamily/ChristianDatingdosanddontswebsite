@@ -161,13 +161,13 @@
 .home-season{border-radius:var(--home-radius);overflow:hidden;border:1px solid var(--home-line)}
 .home-season-photo{aspect-ratio:2 / 1;background:var(--home-beige)}
 .home-season-photo img{object-position:center 14%}
-.home-tone-butter{background:#FCF3D8}
-.home-tone-sage{background:var(--home-sage)}
+.home-tone-butter{background:#F7E9BD}
+.home-tone-sage{background:#D9E5D6}
 .home-tone-beige{background:var(--home-beige)}
 .home-tone-cream{background:#F5F1E9}
 
 .home-features{background:var(--home-white);border-block:1px solid var(--home-line)}
-.home-feature-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.home-feature-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
 .home-feature{background:var(--home-cream);border:1px solid var(--home-line);border-radius:var(--home-radius);overflow:hidden}
 .home-feature-media{aspect-ratio:16 / 9;background:var(--home-beige)}
 .home-scripture{
@@ -176,18 +176,20 @@
   justify-content:center;
   flex-direction:column;
   gap:9px;
-  padding:18px clamp(16px,2.65vw,38px);
+  padding:clamp(12px,1.35vw,18px) clamp(15px,2vw,30px);
   background:var(--home-butter);
   color:var(--home-ink);
 }
 .home-label{font-size:12px;letter-spacing:.075em;font-weight:800}
 .home-scripture blockquote{
   font-family:var(--font-display);
-  font-size:clamp(20px,2.45vw,34px);
+  font-size:clamp(18px,2vw,28px);
   line-height:1.15;
   text-wrap:balance;
 }
 .home-scripture cite{font-style:normal;font-size:14px;font-weight:700}
+.home-weekly-question{background:var(--home-sage)}
+.home-weekly-question blockquote{font-size:clamp(18px,2vw,27px)}
 
 .home-table{background:var(--home-beige)}
 .home-split{
@@ -284,6 +286,9 @@
 }
 .foot-base q{quotes:"\201C" "\201D"}
 
+@media (min-width:768px) and (max-width:1023px){
+  .home-feature-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @media (max-width:767px){
   .mk-nav .wrap{height:64px}
   .mk-nav .wordmark{display:none}
@@ -343,7 +348,7 @@
   .foot-col a{min-height:44px}
 }
 @media (max-width:359px) and (max-height:620px){
-  .home-slide{max-height:42svh}
+  .home-slide{max-height:36svh}
 }
 /* ---------- Auth & onboarding ---------- */
 .auth{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}

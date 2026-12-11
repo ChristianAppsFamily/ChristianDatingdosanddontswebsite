@@ -11,8 +11,9 @@ const CONFIG = Object.assign({
   SUPABASE_URL: 'https://rprxrikowttufcmlbijy.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_cKBbZ4LNz3N2bOa4OaxO-A_qNSb9Ok2',
 
-  // APP STORE
+  // APP STORES
   APP_STORE_URL: 'https://apps.apple.com/us/app/christian-dating-dos-and-donts/id911295588',
+  PLAY_STORE_URL: '',
 }, (typeof window !== 'undefined' && window.__CDDD_CONFIG__) || {});
 
 function isSupabaseConfigured() {

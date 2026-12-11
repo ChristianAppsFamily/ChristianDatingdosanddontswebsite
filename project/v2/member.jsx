@@ -82,7 +82,7 @@ function PromptCard({ stage, onJournal }) {
   const s = STAGES[stage];
   return (
     <section className="prompt-card" data-s={stage}>
-      <span className="lbl"><Icon name={s.icon} />Weekly prompt · {s.label}</span>
+      <span className="lbl"><Icon name={s.icon} />{WEEKLY_QUESTION_TITLE} · {s.label}</span>
       <h3>{WEEKLY_PROMPTS[stage].question}</h3>
       <button className="btn btn-ink btn-sm" onClick={onJournal}><Icon name="pen-line" />Answer in your journal</button>
     </section>
@@ -383,7 +383,7 @@ function JournalPage({
         <div className="prompt-card" data-s={user.stage} style={{ background: 'none', padding: 0 }}>
           <span className="lbl">
             <Icon name={word ? 'book-open' : s.icon} />
-            {editing ? 'Edit journal entry' : word ? `Daily Word reflection · ${word.reference || 'Today'}` : `Weekly prompt · ${s.label}`}
+            {editing ? 'Edit journal entry' : word ? `Daily Word reflection · ${word.reference || 'Today'}` : `${WEEKLY_QUESTION_TITLE} · ${s.label}`}
           </span>
         </div>
         {word && !editing && <p className="hint">{todayStr()} · Linked to this Daily Word. Unsaving the word later will not delete this entry.</p>}

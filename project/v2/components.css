@@ -149,10 +149,14 @@ i,em{font-style:normal}
 
 /* App banner */
 .app-banner{background:var(--accent);color:var(--ink-900)}
-.app-banner .wrap{height:42px;display:flex;align-items:center;gap:12px}
-.app-banner p{flex:1;min-width:0;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px}
-.app-banner p span{opacity:.78;font-weight:500}
-.app-banner a{color:var(--ink-900);font-weight:800;font-size:13.5px;flex-shrink:0}
+.app-banner .home-wrap{display:flex;align-items:center;gap:12px;min-height:44px}
+.app-banner p{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700}
+.app-banner-platforms{display:flex;align-items:center;gap:16px;margin-left:auto;font-size:13.5px}
+.app-banner-platforms a{display:inline-flex;align-items:center;min-height:44px;font-weight:800}
+.app-banner .icon-btn{width:44px;height:44px;background:transparent}
 .icon-btn{width:28px;height:28px;border-radius:50%;border:0;background:rgba(38,31,43,.1);color:inherit;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0}
 .icon-btn:hover{background:rgba(38,31,43,.2)}
-@media (max-width:760px){.app-banner p span{display:none}}
+@media (max-width:760px){
+  .app-banner p{display:none}
+  .app-banner .home-wrap,.app-banner-platforms{gap:10px}
+}

@@ -234,6 +234,7 @@ const DAILY_WORDS = [
 ];
 
 /* Weekly prompts by stage */
+const WEEKLY_QUESTION_TITLE = 'Question Of The Week?';
 const WEEKLY_PROMPTS = {
   seeking: {
     title: 'This week\'s prompt',

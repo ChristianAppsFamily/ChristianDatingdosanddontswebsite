@@ -132,7 +132,7 @@ function RelationshipSeasons() {
 }
 
 function HomeFeatures() {
-  const featureSizes = '(min-width: 1280px) 392px, (min-width: 768px) 32vw, 79vw';
+  const featureSizes = '(min-width: 1280px) 295px, (min-width: 1024px) 24vw, (min-width: 768px) 48vw, 79vw';
   return (
     <section className="home-section home-features" id="what-you-get" aria-labelledby="home-features-title">
       <div className="home-wrap">
@@ -140,8 +140,8 @@ function HomeFeatures() {
           <h2 className="display home-section-title" id="home-features-title">Keeping God First Daily</h2>
           <p>A little encouragement. A little reflection. A community that understands.</p>
         </div>
-        <div className="home-feature-grid" tabIndex={0} aria-label="Daily Word, Private Journal and The Table">
-          <article className="home-feature">
+        <div className="home-feature-grid" tabIndex={0} aria-label="Daily Word, Private Journal, Question Of The Week and The Table">
+          <article className="home-feature" id="feature-daily-word">
             <figure className="home-feature-media home-scripture">
               <blockquote>“Be still, and know that I am God.”</blockquote>
               <cite>Psalm 46:10</cite>
@@ -158,6 +158,16 @@ function HomeFeatures() {
             <div className="home-card-copy">
               <h3 className="display">Private Journal</h3>
               <p>A space to reflect, pray and process what God is teaching you.</p>
+            </div>
+          </article>
+          <article className="home-feature" id="feature-weekly-question">
+            <div className="home-feature-media home-scripture home-weekly-question">
+              <Icon name="pen-line" />
+              <blockquote>Where is God inviting you to grow this week?</blockquote>
+            </div>
+            <div className="home-card-copy">
+              <h3 className="display">{WEEKLY_QUESTION_TITLE}</h3>
+              <p>Reflect on a question for the season you're in.</p>
             </div>
           </article>
           <article className="home-feature">
@@ -185,7 +195,7 @@ function HomeTable({ onNav }) {
         <div className="home-table-copy">
           <p className="home-label">The Table</p>
           <h2 className="display home-section-title" id="home-table-title">There's a seat for you.</h2>
-          <p>A place for honest conversations, prayer and encouragement from believers who understand.</p>
+          <p>From seeking to starting over, God can use every season of your journey to encourage, guide and strengthen someone else.</p>
           <a className="btn btn-line" href="/dashboard" onClick={homeLink(onNav, 'dashboard')}>Explore The Table <Icon name="arrow-right" /></a>
         </div>
       </div>
@@ -194,7 +204,7 @@ function HomeTable({ onNav }) {
 }
 
 function HomeMembership({ onNav, onStartTrial, activeMember, trialUsed, authReady }) {
-  const [plan, setPlan] = useState(() => currentTrialPlan() || 'annual');
+  const [plan, setPlan] = useState(() => currentTrialPlan() || 'monthly');
   const annual = plan === 'annual';
   const planOptions = [['monthly', 'Monthly'], ['annual', 'Annual']];
   return (
@@ -280,6 +290,7 @@ function homeLink(onNav, target, options) {
 function Landing({ onNav, onStartTrial, activeMember, trialUsed, authReady }) {
   return (
     <div className="home" data-screen-label="01 Landing">
+      <AppBanner />
       <header className="home-header">
         <div className="home-wrap">
           <Brand size={38} onClick={() => onNav('landing', { hash: '' })} />
@@ -311,10 +322,10 @@ function Landing({ onNav, onStartTrial, activeMember, trialUsed, authReady }) {
 
 const FOOTER_GROUPS = [
   ['Community', [
-    ['Daily Word', '/daily-word', 'daily-word'],
-    ['The Table', '/dashboard', 'dashboard'],
-    ['Weekly Prompt', '/library?tab=journal', 'journal'],
-    ['Library', '/library', 'library'],
+    ['Daily Word', '/#feature-daily-word', 'landing', { hash: '#feature-daily-word' }],
+    ['The Table', '/#the-table', 'landing', { hash: '#the-table' }],
+    [WEEKLY_QUESTION_TITLE, '/#feature-weekly-question', 'landing', { hash: '#feature-weekly-question' }],
+    ['Journal', '/#what-you-get', 'landing', { hash: '#what-you-get' }],
   ]],
   ['About', [
     ['Our story', '/our-story', 'our-story'],
@@ -348,7 +359,7 @@ function SiteFooter({ onNav }) {
           ))}
         </div>
         <div className="foot-base">
-          <span>© 2026 Christian App Empire LLC</span>
+          <span>Copyright © 2014–2026 Christian App Empire LLC</span>
           <span><q>Plans fail for lack of counsel, but with many advisers they succeed.</q> (Proverbs 15:22)</span>
         </div>
       </div>

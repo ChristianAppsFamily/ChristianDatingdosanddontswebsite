@@ -9,6 +9,7 @@ const DEFAULT_TWEAKS = /*EDITMODE-BEGIN*/{
 const MEMBER_ROUTES = ['dashboard', 'table', 'word', 'journal', 'library', 'checklist'];
 const GUARDED_ROUTES = [...MEMBER_ROUTES, 'onboarding'];
 const TRIAL_PLAN_ROUTES = ['signup', 'login', 'forgot', 'onboarding'];
+const HOME_SECTION_HASHES = ['#pricing', '#what-you-get', '#feature-daily-word', '#feature-weekly-question', '#the-table'];
 
 const SCREEN_PATHS = {
   landing: '/',
@@ -72,10 +73,14 @@ function scrollToTableFeed() {
   }, 150);
 }
 
-function scrollToHomeSection(id = 'pricing') {
+function scrollToHomeSection(hash) {
   setTimeout(() => {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document.getElementById(id)?.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth' });
+    document.getElementById(hash.slice(1))?.scrollIntoView({
+      behavior: reduceMotion ? 'instant' : 'smooth',
+      block: 'start',
+      inline: 'start',
+    });
   }, 120);
 }
 
@@ -380,8 +385,8 @@ function App() {
       window.history.pushState({ screen: next, journalContext: context }, '', url);
     }
 
-    if (next === 'landing' && hash === '#pricing') {
-      scrollToHomeSection();
+    if (next === 'landing' && HOME_SECTION_HASHES.includes(hash)) {
+      scrollToHomeSection(hash);
     } else if (next === 'dashboard' && window.cdddScrollToWall) {
       window.cdddScrollToWall = false;
       scrollToTableFeed();
@@ -409,8 +414,8 @@ function App() {
       setScreen(next);
       setJournalContext(next === 'journal' ? event.state?.journalContext || null : null);
       setTweak('startScreen', next);
-      if (['#pricing', '#what-you-get'].includes(window.location.hash) && next === 'landing') {
-        scrollToHomeSection(window.location.hash.slice(1));
+      if (next === 'landing' && HOME_SECTION_HASHES.includes(window.location.hash)) {
+        scrollToHomeSection(window.location.hash);
       }
       if (next === 'dashboard' && window.cdddScrollToWall) {
         window.cdddScrollToWall = false;
@@ -423,13 +428,13 @@ function App() {
 
   useEffect(() => {
     const hash = window.location.hash;
-    if (!['#pricing', '#what-you-get'].includes(hash)) return;
+    if (!HOME_SECTION_HASHES.includes(hash)) return;
     const pathScreen = screenFromPathname(window.location.pathname);
     if (hash === '#pricing' && pathScreen && pathScreen !== 'landing') {
       window.location.href = '/#pricing';
       return;
     }
-    if (screen === 'landing') scrollToHomeSection(hash.slice(1));
+    if (screen === 'landing') scrollToHomeSection(hash);
   }, [screen]);
 
   const handleSignup = async (info) => {
