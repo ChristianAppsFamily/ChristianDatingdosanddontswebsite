@@ -104,7 +104,7 @@ function HeroGallery() {
 
 const HOME_SEASONS = [
   { title: 'Seeking', description: 'Single and trusting God.', photo: HOME_PHOTOS.seeking, tone: 'butter' },
-  { title: 'Dating', description: 'Building a Christ-centered relationship.', photo: HOME_PHOTOS.dating, tone: 'sage' },
+  { title: 'Dating', description: 'Building a Christ-centered relationship.', photo: HOME_PHOTOS.dating, tone: 'honey' },
   { title: 'Engaged', description: 'Preparing for marriage.', photo: HOME_PHOTOS.engaged, tone: 'beige' },
   { title: 'Starting Over', description: 'Finding hope in a new season.', photo: HOME_PHOTOS.starting, tone: 'cream' },
 ];
