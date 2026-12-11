@@ -270,8 +270,8 @@ function HomeInvitation({ onNav }) {
           <HomepagePhoto photo={HOME_PHOTOS.invitation} sizes="(min-width: 1240px) 580px, (min-width: 768px) 48vw, calc(100vw - 40px)" />
         </div>
         <div>
-          <h2 className="display home-section-title" id="home-invitation-title">You don't have to do this alone.</h2>
-          <p>Grow in faith, find encouragement and walk through your season with others.</p>
+          <h2 className="display home-section-title" id="home-invitation-title">Rooted in faith &amp; Growing together</h2>
+          <p>A Christ-centered community where every season has something to give and something to gain.</p>
           <a className="btn btn-ink" href="/signup" onClick={homeLink(onNav, 'signup')}>Join free <Icon name="arrow-right" /></a>
         </div>
       </div>
