@@ -180,8 +180,7 @@
   background:var(--home-butter);
   color:var(--home-ink);
 }
-.home-scripture figcaption,.home-label,.home-example-label{font-size:12px;letter-spacing:.075em;font-weight:800}
-.home-scripture figcaption{color:#65521B}
+.home-label,.home-example-label{font-size:12px;letter-spacing:.075em;font-weight:800}
 .home-scripture blockquote{
   font-family:var(--font-display);
   font-size:clamp(20px,2.45vw,34px);
@@ -283,9 +282,6 @@
 .home-plan-saving{background:var(--home-butter);padding:4px 10px;border-radius:999px;font-size:13px;font-weight:800}
 .home-plan-terms{margin-top:12px;color:var(--home-muted);font-size:13px;line-height:1.44}
 .home-plan-terms span{display:block;margin-top:4px;font-weight:700}
-.home-scripture-promise{margin-top:26px;text-align:center;font-family:var(--font-display);font-size:21px}
-.home-scripture-promise strong{font-weight:400}
-
 .home-invitation{background:var(--home-yellow);padding-block:clamp(44px,5.2vw,76px)}
 .home-invitation-photo{aspect-ratio:16 / 9}
 .home-invitation .home-split>div>p{color:var(--home-ink);max-width:31em;margin-bottom:22px}

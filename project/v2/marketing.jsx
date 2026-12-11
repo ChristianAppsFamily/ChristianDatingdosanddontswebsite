@@ -143,7 +143,6 @@ function HomeFeatures() {
         <div className="home-feature-grid" tabIndex={0} aria-label="Daily Word, Private Journal and The Table">
           <article className="home-feature">
             <figure className="home-feature-media home-scripture">
-              <figcaption>Example Daily Word</figcaption>
               <blockquote>“Be still, and know that I am God.”</blockquote>
               <cite>Psalm 46:10</cite>
             </figure>
@@ -187,14 +186,14 @@ function HomeTable({ onNav }) {
           <p className="home-label">The Table</p>
           <h2 className="display home-section-title" id="home-table-title">There's a seat for you.</h2>
           <p>A place for honest conversations, prayer and encouragement from believers who understand.</p>
-          <article className="home-example" aria-label="Example post">
+          <article className="home-example" aria-label="Sample post">
             <div className="home-example-header">
               <span className="home-example-avatar" aria-hidden="true">M</span>
               <div>
                 <p className="home-example-person">Marcus · Seeking</p>
                 <p className="home-example-kind">Prayer Request</p>
               </div>
-              <p className="home-example-label">Example post</p>
+              <p className="home-example-label">Sample post</p>
             </div>
             <blockquote>“I've been talking to someone and I'm praying for discernment. I want to honor God, whatever the outcome.”</blockquote>
             <p className="home-example-reactions">Praying · With You · Amen</p>
@@ -214,7 +213,7 @@ function HomeMembership({ onNav, onStartTrial, activeMember, trialUsed, authRead
     <section className="home-section home-membership" id="pricing" aria-labelledby="home-membership-title">
       <div className="home-wrap">
         <div className="home-section-intro">
-          <h2 className="display home-section-title" id="home-membership-title">Come as you are.</h2>
+          <h2 className="display home-section-title" id="home-membership-title">All Stages Welcome</h2>
           <p>Start for free. Upgrade when you're ready to join the conversation.</p>
         </div>
         <div className="home-plans">
@@ -252,7 +251,6 @@ function HomeMembership({ onNav, onStartTrial, activeMember, trialUsed, authRead
             )}
           </article>
         </div>
-        <p className="home-scripture-promise"><strong>Scripture will always be free.</strong></p>
       </div>
     </section>
   );
