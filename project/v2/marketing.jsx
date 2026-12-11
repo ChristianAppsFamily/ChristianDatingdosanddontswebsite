@@ -164,7 +164,6 @@ function HomeFeatures() {
           <article className="home-feature" id="feature-weekly-question">
             <div className="home-feature-media home-weekly-question">
               <HomepagePhoto photo={HOME_PHOTOS.weeklyQuestion} sizes={featureSizes} />
-              <span className="home-question-mark" aria-hidden="true">?</span>
             </div>
             <div className="home-card-copy">
               <h3 className="display">{WEEKLY_QUESTION_TITLE}</h3>
