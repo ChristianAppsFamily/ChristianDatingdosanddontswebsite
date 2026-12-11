@@ -263,15 +263,21 @@ function PlanBenefits({ benefits }) {
 }
 
 function StoreBadges() {
+  const googlePlayBadge = <img src="/uploads/home/google-play.png" alt="" width="564" height="168" loading="lazy" />;
   return (
     <div className="store-badges">
       <a href={APP_STORE_URL} aria-label="Download on the App Store">
         <img src="/uploads/home/app-store.svg" alt="" width="120" height="40" loading="lazy" />
       </a>
-      {CONFIG.PLAY_STORE_URL && (
+      {CONFIG.PLAY_STORE_URL ? (
         <a href={CONFIG.PLAY_STORE_URL} aria-label="Get it on Google Play">
-          <img src="/uploads/home/google-play.png" alt="" width="564" height="168" loading="lazy" />
+          {googlePlayBadge}
         </a>
+      ) : (
+        <div className="store-badge-pending">
+          <span>{googlePlayBadge}</span>
+          <small>Android · Coming soon</small>
+        </div>
       )}
     </div>
   );
