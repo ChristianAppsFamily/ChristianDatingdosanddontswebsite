@@ -188,8 +188,24 @@
   text-wrap:balance;
 }
 .home-scripture cite{font-style:normal;font-size:14px;font-weight:700}
-.home-weekly-question{background:var(--home-sage)}
-.home-weekly-question blockquote{font-size:clamp(18px,2vw,27px)}
+.home-weekly-question{position:relative}
+.home-weekly-question img{object-position:center 44%}
+.home-question-mark{
+  position:absolute;
+  top:47%;
+  left:50%;
+  transform:translate(-50%,-50%);
+  display:grid;
+  place-items:center;
+  width:clamp(42px,4vw,56px);
+  aspect-ratio:1;
+  border-radius:50%;
+  background:var(--home-butter);
+  color:var(--home-ink);
+  font-family:var(--font-display);
+  font-size:clamp(25px,3vw,35px);
+  line-height:1;
+}
 
 .home-table{background:var(--home-beige)}
 .home-split{

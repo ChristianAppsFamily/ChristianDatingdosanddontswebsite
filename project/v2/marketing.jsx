@@ -9,6 +9,7 @@ const HOME_PHOTOS = {
   engaged: { file: 'season-engaged', alt: 'A couple laughing together on a patio' },
   starting: { file: 'season-starting', alt: 'A man looking out from a bench in the sunlight' },
   journal: { file: 'feature-journal', alt: 'An open journal and Bible resting on warm linen' },
+  weeklyQuestion: { file: 'feature-weekly-question', alt: 'A couple talking across a table on a sunlit patio' },
   gathering: { file: 'feature-table', alt: 'Friends sharing tea and conversation at a table' },
   table: { file: 'community-table', alt: 'Friends talking over a meal at a dining table' },
   invitation: { file: 'closing-friends', alt: 'Friends enjoying dinner together on a shaded porch' },
@@ -140,7 +141,7 @@ function HomeFeatures() {
           <h2 className="display home-section-title" id="home-features-title">Keeping God First Daily</h2>
           <p>A little encouragement. A little reflection. A community that understands.</p>
         </div>
-        <div className="home-feature-grid" tabIndex={0} aria-label="Daily Word, Private Journal, Question Of The Week and The Table">
+        <div className="home-feature-grid" tabIndex={0} aria-label="Daily Word, Private Journal, Weekly Question and The Table">
           <article className="home-feature" id="feature-daily-word">
             <figure className="home-feature-media home-scripture">
               <blockquote>“Be still, and know that I am God.”</blockquote>
@@ -161,9 +162,9 @@ function HomeFeatures() {
             </div>
           </article>
           <article className="home-feature" id="feature-weekly-question">
-            <div className="home-feature-media home-scripture home-weekly-question">
-              <Icon name="pen-line" />
-              <blockquote>Where is God inviting you to grow this week?</blockquote>
+            <div className="home-feature-media home-weekly-question">
+              <HomepagePhoto photo={HOME_PHOTOS.weeklyQuestion} sizes={featureSizes} />
+              <span className="home-question-mark" aria-hidden="true">?</span>
             </div>
             <div className="home-card-copy">
               <h3 className="display">{WEEKLY_QUESTION_TITLE}</h3>
