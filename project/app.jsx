@@ -7,7 +7,7 @@ const DEFAULT_TWEAKS = /*EDITMODE-BEGIN*/{
 }/*EDITMODE-END*/;
 
 const MEMBER_ROUTES = ['dashboard', 'table', 'word', 'journal', 'journalHistory', 'library', 'checklist'];
-const GUARDED_ROUTES = [...MEMBER_ROUTES, 'onboarding'];
+const GUARDED_ROUTES = [...MEMBER_ROUTES, 'onboarding', 'admin'];
 const TRIAL_PLAN_ROUTES = ['signup', 'login', 'forgot', 'onboarding'];
 const HOME_SECTION_HASHES = ['#pricing', '#what-you-get', '#feature-daily-word', '#feature-weekly-question', '#the-table', '#download-app'];
 
@@ -24,6 +24,7 @@ const SCREEN_PATHS = {
   journalHistory: '/library/history',
   library: '/library',
   checklist: '/checklist',
+  admin: '/admin',
   'daily-word': '/daily-word',
   'our-story': '/our-story',
   'what-we-believe': '/what-we-believe',
@@ -45,6 +46,7 @@ const PATH_TO_SCREEN = {
   '/library/history': 'journalHistory',
   '/library': 'library',
   '/checklist': 'checklist',
+  '/admin': 'admin',
   '/daily-word': 'daily-word',
   '/our-story': 'our-story',
   '/what-we-believe': 'what-we-believe',
@@ -387,9 +389,9 @@ function App() {
     const currentScreen = screenFromPathname(window.location.pathname);
     const carriedPlan = TRIAL_PLAN_ROUTES.includes(currentScreen) && TRIAL_PLAN_ROUTES.includes(next) ? currentTrialPlan() : null;
     const plan = opts.plan || carriedPlan;
-    const linked = next === 'word' && isUuid(opts.wordId) ? opts.wordId : null;
+    const linked = ['word', 'daily-word'].includes(next) && isUuid(opts.wordId) ? opts.wordId : null;
     setReadingId(linked);
-    const path = pathFromScreen(next) + (linked ? '?reading=' + encodeURIComponent(linked) : plan ? '?plan=' + plan : '');
+    const path = pathFromScreen(next) + (linked ? '?reading=' + encodeURIComponent(linked) : plan ? '?plan=' + plan : opts.adminReturn ? '?next=admin' : '');
     const hash = opts.hash ?? (next === 'landing' && window.location.hash === '#pricing' ? '#pricing' : '');
     const url = path + hash;
     if (opts.replace) {
@@ -417,7 +419,7 @@ function App() {
   // Member screens need a signed-in member. Everyone else is sent to sign in.
   useEffect(() => {
     if (!authReady) return;
-    if (!user && GUARDED_ROUTES.includes(screen)) navigate('login', { replace: true });
+    if (!user && GUARDED_ROUTES.includes(screen)) navigate('login', { replace: true, adminReturn: screen === 'admin' });
     if (user && !user.stage && MEMBER_ROUTES.includes(screen)) navigate('onboarding', { replace: true });
   }, [authReady, user, screen, navigate]);
 
@@ -425,7 +427,7 @@ function App() {
     const onPop = (event) => {
       const next = screenFromPathname(window.location.pathname) || 'landing';
       setScreen(next);
-      setReadingId(next === 'word' ? requestedReading() : null);
+      setReadingId(['word', 'daily-word'].includes(next) ? requestedReading() : null);
       setJournalContext(next === 'journal' ? event.state?.journalContext || null : null);
       setTweak('startScreen', next);
       if (next === 'landing' && HOME_SECTION_HASHES.includes(window.location.hash)) {
@@ -475,7 +477,9 @@ function App() {
     if (!profile) throw new Error('Could not load your profile. Try again.');
     setAccount(profile);
 
-    if (profile.stage && currentTrialPlan()) {
+    if (new URLSearchParams(window.location.search).get('next') === 'admin') {
+      navigate('admin', { replace: true });
+    } else if (profile.stage && currentTrialPlan()) {
       navigate('landing', { plan: currentTrialPlan(), hash: '#pricing' });
     } else {
       navigate(profile.stage ? 'word' : 'onboarding');
@@ -759,7 +763,7 @@ function App() {
   };
 
   const onShareWord = async () => {
-    const message = await shareDailyWord(readingId);
+    const message = await shareDailyWord(wordState.word?.id, wordState.word);
     if (message) setToast(message);
   };
 
@@ -858,7 +862,7 @@ function App() {
   if (screen === 'landing') {
     view = <Landing onNav={navigate} onStartTrial={handleHomepageTrial} activeMember={isPro} trialUsed={!!user?.subscription_status} authReady={authReady} />;
   } else if (screen === 'daily-word') {
-    view = <DailyWordPage user={user} onNav={navigate} />;
+    view = <DailyWordPage user={user} onNav={navigate} readingId={readingId} />;
   } else if (screen === 'our-story') {
     view = <OurStoryPage user={user} onNav={navigate} />;
   } else if (screen === 'what-we-believe') {
@@ -880,6 +884,8 @@ function App() {
   } else if (!activeUser) {
     // Member screens while the session loads (or while redirecting to sign in).
     view = <div style={{ minHeight: '100vh' }} aria-busy="true" />;
+  } else if (screen === 'admin') {
+    view = <AdminStudio key={activeUser.id} userId={activeUser.id} onNav={navigate} />;
   } else if (screen === 'onboarding') {
     view = <Onboarding stage={user.stage} onComplete={handleOnboardingComplete} onNav={navigate} />;
   } else if (MEMBER_ROUTES.includes(screen)) {

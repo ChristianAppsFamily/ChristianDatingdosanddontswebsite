@@ -403,3 +403,51 @@ a.table-category{display:inline-flex;align-items:center;min-height:44px;text-und
 .upgrade-body .row{display:flex;gap:10px;flex-wrap:wrap}
 .upgrade-body small{display:block;margin-top:12px;font-size:13px;color:var(--text-3)}
 @media (max-width:560px){.upgrade-card{flex-direction:column;padding:18px}}
+
+/* Daily Word's editorial surface. Journal and Saved Words retain .reader-plate. */
+.reading-app,.reading-app .reader,.public-devotional{background:#fff}
+.reading-app .reader{--line:#E5E5E5}
+.daily-reading{min-width:0;overflow-wrap:anywhere;color:#24241F;font-family:var(--font-ui,"DM Sans",system-ui,sans-serif)}
+.daily-reading .devotional-heading{margin-bottom:16px}
+.reader-date-accent{display:block;width:36px;height:4px;border-radius:4px;background:#F5CC26;margin-bottom:20px}
+.reader-scripture blockquote,.public-devotional .reader-scripture blockquote{
+  font-family:inherit;font-size:34px;line-height:1.38;font-weight:500;margin:0;text-wrap:pretty;color:#24241F;
+}
+.reader-scripture>p{margin:16px 0 0;color:#686862;font-size:14px;font-weight:500}
+.reader-devotional,.reader-action-divider{margin-top:30px;padding-top:28px;border-top:1px solid #E5E5E5}
+.reader-devotional-label{color:#686862;font-size:12px;font-weight:600;letter-spacing:.045em;margin:0 0 9px}
+.reader-devotional h2{font-size:24px;font-weight:600;line-height:1.3;margin:0 0 13px}
+.reader-paragraph{font-size:17px;line-height:1.7;font-weight:400;color:#424242;white-space:pre-wrap;margin:0 0 16px}
+.reader-paragraph:last-child{margin-bottom:0}
+.reader-action-divider{padding-top:12px}
+.reader-action-divider .reader-acts{margin-top:0}
+.reader-action-divider .reader-acts button{font-weight:500}
+.reading-app .conversation-context,.reading-app .conversation-input-row textarea{background:#F4F4F4}
+.reading-app .conversation-author p{font-weight:400}
+.reader-status{padding:18px 0;color:#686862}
+.reader-skeleton{display:grid;gap:12px;padding-top:4px}
+.reader-skeleton i{display:block;background:#f2f2f2;height:15px;border-radius:4px;width:90%}
+.reader-skeleton i:first-child{height:28px;width:52%;margin-bottom:15px}
+.reader-skeleton i:nth-child(3){width:75%}
+.reader-skeleton i:nth-child(4){width:35%;margin:12px 0 17px}
+.public-devotional .daily-reading{padding-top:8px}
+@media(max-width:959px){
+  .reading-app .reader-layout{width:min(calc(100% - 40px),680px)}
+  .reader-scripture blockquote,.public-devotional .reader-scripture blockquote{font-size:26px}
+  .reader-devotional,.reader-action-divider{margin-top:24px}
+  .reader-devotional{padding-top:24px}
+  .reader-devotional h2{font-size:22px}
+  .reader-paragraph{font-size:16px;line-height:1.65}
+  .reader-action-divider .reader-acts button{font-size:13px}
+}
+.daily-reading.preview-mobile .devotional-heading,.daily-reading.preview-mobile .reader-scripture blockquote{font-size:26px}
+.daily-reading.preview-mobile .reader-devotional h2{font-size:22px}
+.daily-reading.preview-mobile .reader-paragraph{font-size:16px;line-height:1.65}
+.daily-reading.preview-mobile .reader-acts button{font-size:13px}
+.daily-reading.preview-desktop .devotional-heading{font-size:32px}
+.daily-reading.preview-desktop .reader-scripture blockquote{font-size:34px}
+.daily-reading.preview-desktop .reader-devotional h2{font-size:24px}
+.daily-reading.preview-desktop .reader-paragraph{font-size:17px;line-height:1.7}
+@media(min-width:960px){
+  .reader-layout{grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:36px}
+}

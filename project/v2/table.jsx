@@ -225,7 +225,7 @@ function TablePostCard({ post, user, h, isPro, nested, eligible, active, activat
       </div>}
       {!isPro && wordLink && (readingComments || restricted) && <a className="conversation-text table-daily-link" {...wordLink}>Continue on Daily Word</a>}
       {!isPro && restricted && !wordLink && <MembershipInvitation eligible={eligible} open={openPlans} contextual />}
-      {isPro && hasDraftSpace && <CommentComposer user={user} table active={active} focusToken={focusToken} reply={reply}
+      {isPro && hasDraftSpace && <CommentComposer user={user} active={active} focusToken={focusToken} reply={reply}
         setReply={setReply} submit={(body, parent, commentId) => h.reply(post.id, body, commentId)}
         reveal={setRevealId} />}
     </div>

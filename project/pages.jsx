@@ -63,27 +63,17 @@ function PageLink({ children, onClick }) {
   return <button type="button" className="page-link" onClick={onClick}>{children}</button>;
 }
 
-function DailyWordPage({ user, onNav }) {
+function DailyWordPage({ user, onNav, readingId }) {
   usePageTitle("Today's Word");
-  const { word, loading, failed } = useDailyWord();
+  const latest = useDailyWord(!readingId);
+  const linked = useLinkedDailyWord(readingId);
+  const { word, loading, failed, retry } = readingId ? linked : latest;
 
   return (
     <PageShell user={user} onNav={onNav}>
-      <main className="page-main word-public">
-        <p className="page-kicker">Daily Word{word && <> · {formatWordDate(word.date)}</>}</p>
-        {word ? <>
-          <span className="type-pill"><i></i>{word.type}</span>
-          <blockquote>{word.body}</blockquote>
-          <div className="word-meta">
-            <b>{word.reference}</b>
-            {word.translation && <span>· {word.translation}</span>}
-          </div>
-          {word.reflection && <>
-            <div className="divider" />
-            <p className="page-kicker">Reflect</p>
-            <p className="page-lead" style={{ marginBottom: 0 }}>{word.reflection}</p>
-          </>}
-        </> : <DailyWordStatus loading={loading} failed={failed} />}
+      <main className="page-main word-public public-devotional" aria-label="Daily Word">
+        {word ? <DailyWordReading word={word} /> :
+          <ReadingStatus loading={loading} failed={failed} retry={retry || (() => loadSharedDailyWord(true))} />}
         <div className="faith-card" style={{ marginTop: 48, textAlign: 'center' }}>
           <p className="page-kicker">Daily Word</p>
           <h2 className="page-title" style={{ fontSize: 28, marginBottom: 14 }}>Get your daily word every morning.</h2>

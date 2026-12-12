@@ -231,7 +231,7 @@ function PostItem({ post, user, h, onReplyTo, showCategory }) {
   </div>;
 }
 
-function CommentComposer({ user, reply, setReply, submit, reveal, disabled, active = true, focusToken, table = false }) {
+function CommentComposer({ user, reply, setReply, submit, reveal, disabled, active = true, focusToken }) {
   const [comment, setComment] = useState('');
   const [replyBody, setReplyBody] = useState('');
   const [saving, setSaving] = useState(false);
@@ -274,7 +274,7 @@ function CommentComposer({ user, reply, setReply, submit, reveal, disabled, acti
     <div className="conversation-input-row">
       <UserAvatar name={user.name} />
       <textarea ref={input} aria-label={reply ? 'Write a reply' : 'Write a comment'} rows={1} maxLength={reply ? 280 : undefined}
-        placeholder={reply ? (table ? 'Write a reply...' : 'Write a reply…') : (table ? 'Write a comment...' : 'Write a comment…')} value={value} readOnly={saving}
+        placeholder={reply ? 'Write a reply...' : 'Write a comment...'} value={value} readOnly={saving}
         onChange={event => reply ? setReplyBody(event.target.value.replace(/@/g, '')) : setComment(event.target.value)} />
       <button className="conversation-send" type="submit" aria-label={reply ? 'Send reply' : 'Send comment'}
         disabled={disabled || saving || !value.trim()}><Icon name="send" /></button>

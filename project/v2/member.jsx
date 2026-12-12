@@ -46,7 +46,7 @@ function AppShell({ user, route, onNav, children }) {
   ];
   const cur = route === 'dashboard' ? 'table' : ['journal', 'journalHistory'].includes(route) ? 'library' : route;
   return (
-    <div className="app-body" data-keyboard={keyboard ? 'open' : undefined}
+    <div className={'app-body' + (route === 'word' ? ' reading-app' : '')} data-keyboard={keyboard ? 'open' : undefined}
       style={keyboard ? { '--visible-app-height': keyboard.height + 'px', '--app-keyboard-inset': keyboard.inset + 'px' } : undefined}>
       <header className="app-top">
         <div className="wrap">
@@ -194,37 +194,59 @@ function ScriptureCard({ word }) {
   </section>;
 }
 
-function DailyWordActionBar({ saved, ready, onSave, onShare, onJournal }) {
+function DailyWordActionBar({ saved, ready, onSave, onShare, onJournal, preview = false }) {
   return <div className="reader-acts" role="group" aria-label="Reading actions">
     <button type="button" aria-pressed={saved} disabled={!ready} onClick={onSave}>
       <svg className="reading-bookmark" aria-hidden="true" viewBox="0 0 24 24" fill={saved ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
         <path d="M6 4h12v17l-6-4-6 4z" />
       </svg>{saved ? 'Saved' : 'Save'}
     </button>
-    <button type="button" onClick={onShare}><Icon name="share" />Share</button>
-    <button type="button" onClick={onJournal}><Icon name="notebook-pen" />Journal</button>
+    <button type="button" disabled={preview} onClick={onShare}><Icon name="share" />Share</button>
+    <button type="button" disabled={preview} onClick={onJournal}><Icon name="notebook-pen" />Journal</button>
+  </div>;
+}
+
+function DailyWordReading({ word, actions, mode = '' }) {
+  const paragraphs = word.devotional_body?.trim().split(/\r?\n[ \t]*\r?\n+/) || [];
+  const DateHeading = mode ? 'h4' : 'h1';
+  return <article className={'daily-reading ' + mode}>
+    <DateHeading className="devotional-heading">{formatWordDate(word.date)}</DateHeading>
+    <span className="reader-date-accent" aria-hidden="true" />
+    <section className="reader-scripture" aria-label="Scripture">
+      <blockquote>{word.body}</blockquote>
+      <p>{[word.reference, word.translation].filter(Boolean).join(' · ')}</p>
+    </section>
+    {word.devotional_title?.trim() && paragraphs.length > 0 && (
+      <section className="reader-devotional" aria-labelledby={mode ? 'preview-devotional' : 'daily-devotional'}>
+        <p className="reader-devotional-label">TODAY'S DEVOTIONAL</p>
+        <h2 id={mode ? 'preview-devotional' : 'daily-devotional'}>{word.devotional_title}</h2>
+        {paragraphs.map((paragraph, index) => <p className="reader-paragraph" key={index}>{paragraph}</p>)}
+      </section>
+    )}
+    {actions && <div className="reader-action-divider">{actions}</div>}
+  </article>;
+}
+
+function ReadingStatus({ loading, failed, retry }) {
+  return loading ? <div className="reader-skeleton" role="status" aria-label="Loading Daily Word">
+    <i /><i /><i /><i /><i />
+  </div> : <div className="reader-status" role="status">
+    <p>{failed ? 'Could not load the Daily Word.' : 'There is no published Daily Word available.'}</p>
+    {failed && <button className="conversation-text" type="button" onClick={retry}>Try again</button>}
   </div>;
 }
 
 function WordPage({ user, feed, wordState, saved, libraryStatus, onSave, onShare, onNav, h }) {
   const { word, loading, failed } = wordState;
   const savedReading = !!word && saved.includes(savedWordKey(word));
-  const day = utcDateString();
   return (
     <main className="reader" data-screen-label="06 Daily Word" aria-label="Daily Word">
       <div className="wrap reader-layout">
         <div className="reader-col">
-          <h1 className="devotional-heading">{formatWordDate(word?.date || day)}</h1>
-          {word ? <>
-            <ScriptureCard word={word} />
+          {word ? <DailyWordReading word={word} actions={
             <DailyWordActionBar saved={savedReading} ready={libraryStatus === 'ready' || libraryStatus === 'error'}
               onSave={() => onSave(word)} onShare={onShare} onJournal={() => onNav('journal', { word })} />
-          </> : (
-            <p className="reader-plate" role="status">
-              {loading ? 'Loading today’s reading…' : failed ? 'Could not load the Daily Word. Try again.' : 'There is no published Daily Word yet.'}
-              {failed && <button className="conversation-text" type="button" onClick={wordState.retry || (() => loadSharedDailyWord(true))}>Retry</button>}
-            </p>
-          )}
+          } /> : <ReadingStatus loading={loading} failed={failed} retry={wordState.retry || (() => loadSharedDailyWord(true))} />}
         </div>
         {word && <CommentsPanel key={word.id} user={user} daily feed={feed} h={h} canReply />}
       </div>

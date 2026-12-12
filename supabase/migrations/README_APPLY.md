@@ -99,3 +99,21 @@ Apply [0010](0010_daily_guidance.sql) after the existing Daily Word and Journal 
 Use the Supabase Dashboard Table Editor as the publishing control. In `daily_guidance`, insert or import one general row per publication date with a headline, supporting sentence and Scripture reference for each card. Schedule both cards together by setting `publish_on`. Leave `stage` empty for the general pair. An optional pair for a specific stage overrides the general pair for those members. Future pairs become available at midnight UTC, on the same schedule as Daily Word. The checklist remains available when a pair is missing. Fill every upcoming date to maintain daily coverage.
 
 In `weekly_prompts`, publish the question under the intended stage (`seeking`, `dating`, `engaged` or `starting`) and the Monday date of its UTC publication week. Use the existing row for corrections so its likes and Journal links retain the same ID. Verify the member sees only their current question in Journal, and that an account with no current question sees the Scripture and editor.
+
+## Daily Word devotional and Admin Studio (0011)
+
+Apply [0011](0011_devotional_studio.sql) after 0007 and 0010, with production approval. It adds the devotional and schedule to the existing Daily Word record. Earlier readings retain their IDs, reflections, and publication behavior. New readings use the selected local date, time, and IANA time zone. The database serves both Scripture and devotional starting at the same scheduled instant. Clients released before this change may still wait for the UTC calendar date when the selected time zone is ahead of UTC.
+
+A Supabase project administrator can enable an existing signed-in editor by adding their verified Auth user UUID in the SQL Editor:
+
+```sql
+insert into studio_private.editors (user_id)
+values ('REPLACE_WITH_THE_EDITOR_AUTH_USER_UUID')
+on conflict do nothing;
+```
+
+That account can open `/admin`. The **Publishing** calendar manages Daily Word, both guidance cards, and the stage-specific Weekly Question. Daily Word can be incomplete as a draft and must be ready before it is scheduled. Use a future time for scheduling. To make a correction to a published reading, edit its existing record on the calendar. Its devotional and discussion stay on the same reading ID. Editorial notes are stored separately from member-facing content.
+
+**Import CSV** supplies the template. Quoted multiline devotional text and UTF-8 are supported. Valid rows save as drafts, and existing dates are skipped. Legacy Scripture-only CSV files can be imported with `date,body,reference,translation`; add the devotional in Studio before scheduling. Bulk scheduling uses the saved time zone and time for each selected reading. The imported general guidance pair keeps its existing midnight UTC publication schedule.
+
+Verify as an editor and a normal member. Check that a future pair is hidden, a normal member cannot open Studio or read its notes, and an existing historical reading still opens through Saved Words and its discussion links.

@@ -385,7 +385,10 @@ async function dbWeeklyPromptLike(promptId, liked) {
 /* Both clients use the UTC publishing day and the same tie breakers. */
 async function dbFetchDailyWord(id = null) {
   if (!sb) return null;
-  const today = new Date().toISOString().slice(0, 10);
+  const published = typeof sb.rpc === 'function' ? await sb.rpc('get_published_daily_word', { p_id: id }) : { error: { code: 'PGRST202' } };
+  if (!published.error) return (Array.isArray(published.data) ? published.data[0] : published.data) || null;
+  if (!['PGRST202', '42883'].includes(published.error.code)) throw published.error;
+  const today = utcDateString();
   let query = sb.from('daily_words').select('id,date,type,body,reference,translation,reflection').lte('date', today);
   if (id) query = query.eq('id', id);
   const { data, error } = await query
@@ -438,24 +441,15 @@ function useDailyWord(enabled = true) {
   });
   React.useEffect(() => {
     if (!enabled) return;
-    const dayLength = 86_400_000;
-    let timer;
-    const listener = (next) => setState(next);
+    const listener = next => setState(next);
     dailyWordShare.listeners.add(listener);
     loadSharedDailyWord(!dailyWordShare.word);
-    const schedule = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        loadSharedDailyWord(true);
-        schedule();
-      }, dayLength - Date.now() % dayLength);
-    };
-    schedule();
-    const onFocus = () => loadSharedDailyWord(true);
+    const onFocus = () => { if (!dailyWordShare.loading) loadSharedDailyWord(true); };
+    const timer = setInterval(() => { if (!document.hidden) onFocus(); }, 60_000);
     window.addEventListener('focus', onFocus);
     return () => {
       dailyWordShare.listeners.delete(listener);
-      clearTimeout(timer);
+      clearInterval(timer);
       window.removeEventListener('focus', onFocus);
     };
   }, [enabled]);
@@ -492,8 +486,8 @@ function savedWordKey(word) {
 }
 
 async function shareDailyWord(readingId, reading = null) {
-  const url = reading && !readingId ? null : new URL(readingId ? '/word?reading=' + encodeURIComponent(readingId) : '/daily-word', window.location.origin).href;
-  const text = reading ? [reading.body, [reading.reference, reading.translation].filter(Boolean).join(' · ')].filter(Boolean).join('\n\n') : '';
+  const url = reading && !readingId ? null : new URL(readingId ? '/daily-word?reading=' + encodeURIComponent(readingId) : '/daily-word', window.location.origin).href;
+  const text = reading ? [reading.body, [reading.reference, reading.translation].filter(Boolean).join(' · '), reading.devotional_title].filter(Boolean).join('\n\n') : '';
   try {
     if (navigator.share) {
       await navigator.share({ title: 'Daily Word', ...(text && { text }), ...(url && { url }) });
