@@ -87,3 +87,7 @@ Website rule: free engagement (reply/react) is offered on the **Daily Word page*
 After confirming 0005 is present, apply [0008](0008_weekly_question_likes.sql) only with production approval. This adds one private like row per member and published question, plus authenticated RPCs that return the total and the current member's state. It does not modify community reactions or Journal entries.
 
 Test with two signed-in accounts. Like from both, reload, and unlike from one. Each account should see the shared count and its own selected state. Change to a stage with a different prompt and verify that prompt has its own count.
+
+## The Table conversations (0009)
+
+With separate production approval, apply [0009](0009_table_conversations.sql) after the shared community migrations. It adds Question as a post category, optional links from replies to their parent comment, and bounded conversation reads. Existing replies remain top-level comments and existing reactions retain their records. Until 0009 is applied, clients use the existing flat comments and existing post categories.

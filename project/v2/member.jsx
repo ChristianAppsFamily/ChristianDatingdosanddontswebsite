@@ -92,88 +92,16 @@ function DailyWordStatus({ loading, failed }) {
   );
 }
 
-function WordCard({ word, saved, onSave, onOpen, onShare, onReflect }) {
-  return (
-    <section className="word-card" aria-label="Daily Word">
-      <div className="top"><span className="type">{word.type}</span><button className="open" onClick={onOpen}>Daily Word <Icon name="arrow-up-right" /></button></div>
-      <blockquote>{word.body}</blockquote>
-      <p className="word-ref"><b>{word.reference}</b>{word.translation && <> · {word.translation}</>}</p>
-      {word.reflection && <p className="refl">{word.reflection}</p>}
-      <div className="acts">
-        <button className="ghost" aria-pressed={saved} onClick={onSave}><Icon name="bookmark" />{saved ? 'Saved' : 'Save'}</button>
-        <button className="ghost" onClick={onShare}><Icon name="share" />Share</button>
-        {onReflect && <button className="ghost" onClick={onReflect}><Icon name="pen-line" />Reflect in Journal</button>}
-      </div>
-    </section>
-  );
-}
-
-function PromptCard({ user, onJournal }) {
-  const s = STAGES[user.stage];
-  const prompt = useWeeklyQuestion(user, utcDateString());
-  return (
-    <section className="prompt-card" data-s={user.stage}>
-      <span className="lbl"><Icon name={s.icon} />{WEEKLY_QUESTION_TITLE} · {s.label}</span>
-      <h3>{prompt?.question || WEEKLY_PROMPTS[user.stage].question}</h3>
-      <button className="btn btn-ink btn-sm" onClick={() => onJournal(prompt)}><Icon name="pen-line" />Answer in your journal</button>
-    </section>
-  );
-}
-
-function AppCard() {
-  return (
-    <section className="app-card">
-      <span className="ico"><Icon name="smartphone" /></span>
-      <h3>Take it with you</h3>
-      <p>The Christian Dating Do's &amp; Don'ts app delivers your daily verse and prayer wall.</p>
-      <div className="note">Use your website account to sign in to the shared app.</div>
-      <a className="btn btn-line btn-sm btn-block" href={APP_STORE_URL} target="_blank" rel="noopener noreferrer">Download free app <Icon name="arrow-up-right" /></a>
-    </section>
-  );
-}
-
-function TablePage({ user, isPro, feed, filter, onFilter, saved, libraryStatus, onSave, onShare, h, onNav }) {
-  const { word, loading, failed } = useDailyWord();
-  const wordSaved = word && libraryStatus !== 'loading' && saved.includes(savedWordKey(word));
-  const filterLabel = filter === 'word' ? 'Daily Word' : STAGES[filter]?.label;
-  return (
-    <main className="tbl" data-screen-label={isPro ? '04 The Table (Pro)' : '04 The Table (free member)'}>
-      <div className="wrap">
-        <div className="tbl-hello">
-          <div>
-            <p className="tbl-date">{todayStr()}</p>
-            <h1 className="display">{greeting()}, Beloved</h1>
-            <p className="tbl-stage">You're in <StageBadge stage={user.stage} />. {STAGES[user.stage].note + '.'}</p>
-          </div>
-        </div>
-        <div className="tbl-grid">
-          <div className="tbl-word">{word
-            ? <WordCard word={word} saved={!!wordSaved} onSave={() => onSave(word)} onOpen={() => onNav('word')}
-                onShare={onShare} onReflect={() => onNav('journal', { word })} />
-            : <DailyWordStatus loading={loading} failed={failed} />}
-          </div>
-          <section className="tbl-feed" aria-labelledby="tbl-h">
-            <div className="feed-head">
-              <div>
-                <h2 id="tbl-h">The Table</h2>
-                <p>Lift each other up. Free members can read. Pro members can join the conversation.</p>
-              </div>
-            </div>
-            <Filters value={filter} onChange={onFilter} />
-            {isPro ? <Composer user={user} onSubmit={h.post} /> : <UpgradeCard onSubscribe={h.subscribe} trialUsed={!!user.subscription_status} />}
-            <CommentsPanel key={filter} user={user} feed={feed} h={h} canReply={isPro}
-              empty={filterLabel ? `Nothing in ${filterLabel} yet.` : 'Posts from members will appear here.'} />
-          </section>
-          <aside className="tbl-extras" aria-label="This week">
-            <PromptCard user={user} onJournal={prompt => onNav('journal', { prompt })} />
-            <AppCard />
-            {isPro && <div className="quiet"><b>Before you open the Table</b><p>Name one person to pray for, then pause.</p></div>}
-            <p className="faith">“Not by might, nor by power, but by my Spirit.”<span>(Zechariah 4:6)</span></p>
-          </aside>
-        </div>
-      </div>
-    </main>
-  );
+function TablePage({ user, isPro, feed, filter, onFilter, h, onNav }) {
+  return <main className="tbl" data-screen-label={isPro ? '04 The Table (Pro)' : '04 The Table (free member)'}>
+    <div className="tbl-feed">
+      <header className="table-heading">
+        <h1 className="devotional-heading">The Table</h1>
+        <p>Different seasons. Shared wisdom. Growing together in Christ.</p>
+      </header>
+      <CommunityFeed user={user} isPro={isPro} feed={feed} filter={filter} onFilter={onFilter} h={h} onNav={onNav} />
+    </div>
+  </main>;
 }
 
 function useWeeklyQuestion(user, day) {
@@ -302,7 +230,7 @@ function WordPage({ user, feed, wordState, saved, libraryStatus, onSave, onShare
           </> : (
             <p className="reader-plate" role="status">
               {loading ? 'Loading today’s reading…' : failed ? 'Could not load the Daily Word. Try again.' : 'There is no published Daily Word yet.'}
-              {failed && <button className="conversation-text" type="button" onClick={() => loadSharedDailyWord(true)}>Retry</button>}
+              {failed && <button className="conversation-text" type="button" onClick={wordState.retry || (() => loadSharedDailyWord(true))}>Retry</button>}
             </p>
           )}
           <QuestionOfTheWeek user={user} day={day} onJournal={prompt => onNav('journal', { prompt })} />
@@ -568,4 +496,4 @@ function SavedWordCard({ word }) {
   );
 }
 
-Object.assign(window, { AppShell, TablePage, WordPage, JournalPage, LibraryPage, WordCard, PromptCard, AppCard });
+Object.assign(window, { AppShell, TablePage, WordPage, JournalPage, LibraryPage });

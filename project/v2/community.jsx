@@ -22,10 +22,10 @@ function useCommunityFeed(account, feed, wordId, filter) {
       return { scope, items: [], total: 0, next: null, status: 'loading' };
     });
     try {
-      const page = await dbFetchPosts(account.id, { wordId, filter, cursor });
+      const page = await dbFetchPosts(account.id, { wordId, filter, cursor, table: feed === 'table' });
       if (active.current !== scope || scope.revision !== revision) return;
       setState(current => ({
-        scope, status: 'ready', next: page.next,
+        scope, status: 'ready', next: page.next, nested: page.nested,
         total: more ? current.total : page.total,
         items: more ? [...current.items, ...page.items.filter(item => !current.items.some(row => row.id === item.id))] : page.items,
       }));
@@ -55,6 +55,7 @@ function useCommunityFeed(account, feed, wordId, filter) {
     items: data?.items || [],
     total: data?.total || 0,
     status: data?.status || 'loading',
+    nested: !!data?.nested,
     hasMore: !!data?.next,
     loadingMore: !!data?.loadingMore,
     moreError: !!data?.moreError,
@@ -64,9 +65,9 @@ function useCommunityFeed(account, feed, wordId, filter) {
   };
 }
 
-function UserAvatar({ name, size = '' }) {
+function UserAvatar({ name, size = '', stage }) {
   const initials = name?.trim().split(/\s+/).slice(0, 2).map(part => [...part][0]).join('').toUpperCase() || '•';
-  return <span className={'conversation-avatar' + (size ? ' ' + size : '')} aria-hidden="true">{initials}</span>;
+  return <span className={'conversation-avatar' + (size ? ' ' + size : '')} data-s={stage} aria-hidden="true">{initials}</span>;
 }
 
 function ReactionIcon({ kind }) {
@@ -123,14 +124,26 @@ function CommentOverflowMenu({ own, onEdit, onDelete, onReport }) {
   </details>;
 }
 
-function CommentItem({ item, parentId, user, h, onReplyTo, showCategory }) {
+function CommentItem({ item, parentId, user, h, onReplyTo, showCategory, topPost = false, actions, categoryLink, small = false }) {
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState('');
   const [saving, setSaving] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  const message = useRef(null);
+  useEffect(() => {
+    if (!topPost || expanded || editing || !message.current) return;
+    const element = message.current;
+    const check = () => setClamped(element.scrollHeight > element.clientHeight + 1);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [item.body, expanded, topPost, editing]);
   const own = item.user_id === user.id;
   const stage = STAGES[item.stage]?.label;
   const name = item.name || 'Anonymous';
-  const kind = showCategory && KINDS[item.category];
+  const kind = (showCategory || topPost) && KINDS[item.category];
   const onReact = reaction => parentId ? h.replyReact(parentId, item.id, reaction) : h.react(item.id, reaction);
   const onSave = async (event) => {
     event.preventDefault();
@@ -146,14 +159,17 @@ function CommentItem({ item, parentId, user, h, onReplyTo, showCategory }) {
       else h.deletePost(item.id);
     }
   };
-  return <article className={'conversation-item' + (parentId ? ' is-reply' : '')} id={'comment-' + item.id}>
-    <UserAvatar name={name} size={parentId ? 'small' : ''} />
+  return <article className={'conversation-item' + (small || parentId && !topPost ? ' is-reply' : '') + (topPost ? ' table-original' : '')} id={'comment-' + item.id}>
+    <UserAvatar name={name} size={topPost ? 'large' : small || parentId ? 'small' : ''} stage={topPost ? item.stage : undefined} />
     <div className="conversation-body">
       <header className="conversation-author">
-        <div><b>{name}</b><p>{[stage, item.time, kind?.label].filter(Boolean).join(' · ')}</p></div>
+        <div><b>{name}</b><p>{[stage, item.time, !topPost && kind?.label].filter(Boolean).join(' · ')}</p></div>
         {!editing && <CommentOverflowMenu own={own} onEdit={() => { setBody(item.body); setEditing(true); }}
           onDelete={remove} onReport={() => h.report(parentId || item.id, parentId ? item.id : null)} />}
       </header>
+      {topPost && kind && (categoryLink
+        ? <a className="table-category" href={categoryLink.href} onClick={categoryLink.onClick}>{kind.label}</a>
+        : <p className="table-category">{kind.label}</p>)}
       {editing ? (
         <form className="conversation-edit" onSubmit={onSave}>
           <textarea autoFocus aria-label={parentId ? 'Edit reply' : 'Edit comment'} value={body} onChange={e => setBody(e.target.value)} />
@@ -162,10 +178,13 @@ function CommentItem({ item, parentId, user, h, onReplyTo, showCategory }) {
             <button className="btn btn-primary btn-sm" disabled={saving || !body.trim()}>Save</button>
           </div>
         </form>
-      ) : <p className="conversation-message">{item.body}</p>}
+      ) : <>
+        <p ref={message} className={'conversation-message' + (topPost && !expanded ? ' is-clamped' : '')}>{item.body}</p>
+        {topPost && clamped && <button className="conversation-text table-read-more" type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Read more'}</button>}
+      </>}
       <div className="conversation-actions">
         <ReactionRow item={item} onReact={onReact} />
-        <button type="button" className="conversation-text" onClick={() => onReplyTo(parentId || item.id, name)}>Reply</button>
+        {topPost ? actions : onReplyTo && <button type="button" className="conversation-text" onClick={() => onReplyTo(parentId || item.id, name)}>Reply</button>}
       </div>
     </div>
   </article>;
@@ -212,7 +231,7 @@ function PostItem({ post, user, h, onReplyTo, showCategory }) {
   </div>;
 }
 
-function CommentComposer({ user, reply, setReply, submit, reveal, disabled }) {
+function CommentComposer({ user, reply, setReply, submit, reveal, disabled, active = true, focusToken, table = false }) {
   const [comment, setComment] = useState('');
   const [replyBody, setReplyBody] = useState('');
   const [saving, setSaving] = useState(false);
@@ -225,8 +244,8 @@ function CommentComposer({ user, reply, setReply, submit, reveal, disabled }) {
     const field = input.current;
     field.style.height = 'auto';
     field.style.height = field.scrollHeight + 'px';
-  }, [value, reply]);
-  useEffect(() => { if (reply) input.current.focus(); }, [reply]);
+  }, [value, reply, active]);
+  useEffect(() => { if (active && (reply || focusToken)) input.current.focus({ preventScroll: true }); }, [active, reply, focusToken]);
 
   const send = async event => {
     event.preventDefault();
@@ -235,7 +254,7 @@ function CommentComposer({ user, reply, setReply, submit, reveal, disabled }) {
     setSaving(true);
     setError('');
     try {
-      const item = await submit(value.trim(), reply?.id);
+      const item = await submit(value.trim(), reply?.id, reply?.commentId);
       if (!item?.id) throw new Error('Send failed');
       if (reply) { setReplyBody(''); setReply(current => current === reply ? null : current); }
       else setComment('');
@@ -248,14 +267,14 @@ function CommentComposer({ user, reply, setReply, submit, reveal, disabled }) {
     }
   };
 
-  return <form className="conversation-composer" onSubmit={send}>
+  return <form className="conversation-composer" onSubmit={send} hidden={!active}>
     {reply && <div className="conversation-context"><span>Replying to {reply.name}</span>
       <button type="button" aria-label="Cancel reply" disabled={saving} onClick={() => { setReply(null); setError(''); }}><Icon name="x" /></button>
     </div>}
     <div className="conversation-input-row">
       <UserAvatar name={user.name} />
       <textarea ref={input} aria-label={reply ? 'Write a reply' : 'Write a comment'} rows={1} maxLength={reply ? 280 : undefined}
-        placeholder={reply ? 'Write a reply…' : 'Write a comment…'} value={value} readOnly={saving}
+        placeholder={reply ? (table ? 'Write a reply...' : 'Write a reply…') : (table ? 'Write a comment...' : 'Write a comment…')} value={value} readOnly={saving}
         onChange={event => reply ? setReplyBody(event.target.value.replace(/@/g, '')) : setComment(event.target.value)} />
       <button className="conversation-send" type="submit" aria-label={reply ? 'Send reply' : 'Send comment'}
         disabled={disabled || saving || !value.trim()}><Icon name="send" /></button>

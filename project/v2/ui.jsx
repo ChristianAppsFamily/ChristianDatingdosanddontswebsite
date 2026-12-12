@@ -9,6 +9,7 @@ const STAGES = {
 };
 const STAGE_ORDER = ['seeking', 'dating', 'engaged', 'starting'];
 const KINDS = {
+  question: { label: 'Question', icon: 'circle-help' },
   prayer: { label: 'Prayer Request', icon: 'hand-heart' },
   praise: { label: 'Praise Report', icon: 'sun' },
   word:   { label: 'Daily Word', icon: 'book-open' },
@@ -61,56 +62,6 @@ function Filters({ value, onChange }) {
 
 function isDailyWordPost(post) {
   return !!(post && (post.daily_word_id || post.category === 'word'));
-}
-
-function Composer({ user, onSubmit }) {
-  const [text, setText] = useState('');
-  const [kind, setKind] = useState('prayer');
-  const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const pending = useRef(false);
-  const submit = async () => {
-    const body = text.trim();
-    if (!body || pending.current) return;
-    pending.current = true;
-    setSaving(true);
-    setFailed(false);
-    try {
-      if (await onSubmit({ body, category: kind, stage: user.stage })) {
-        setText('');
-        setOpen(false);
-      } else {
-        setFailed(true);
-      }
-    } catch {
-      setFailed(true);
-    } finally {
-      pending.current = false;
-      setSaving(false);
-    }
-  };
-  return (
-    <div className="composer">
-      <UserAvatar name={user.name} />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <textarea rows={open ? 3 : 1} value={text} readOnly={saving} onChange={e => setText(e.target.value)} onFocus={() => setOpen(true)}
-          placeholder="Share an encouragement, a prayer, a praise…" aria-label="Share with the Table" />
-        {open && (
-          <div className="composer-row rise">
-            <div className="seg" role="group" aria-label="Post type">
-              {['prayer', 'praise', 'wisdom'].map(k => <button key={k} aria-pressed={kind === k} disabled={saving} onClick={() => setKind(k)}>{KINDS[k].label}</button>)}
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn btn-text btn-sm" disabled={saving} onClick={() => { setText(''); setOpen(false); setFailed(false); }}>Cancel</button>
-              <button className="btn btn-primary btn-sm" disabled={saving || !text.trim()} onClick={submit}>Share</button>
-            </div>
-          </div>
-        )}
-        {failed && <p className="conversation-error" role="alert">Could not share. Your draft is still here. Try again.</p>}
-      </div>
-    </div>
-  );
 }
 
 /* Shown to free members in place of a Pro Table feature (composer / reply / react). */
@@ -171,4 +122,4 @@ function greeting(d = new Date()) {
 }
 const todayStr = (d = new Date()) => d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
-Object.assign(window, { STAGES, STAGE_ORDER, KINDS, APP_STORE_URL, Icon, Mono, Brand, StageBadge, Filters, Composer, UpgradeCard, SeatInvite, Toast, greeting, todayStr, isDailyWordPost });
+Object.assign(window, { STAGES, STAGE_ORDER, KINDS, APP_STORE_URL, Icon, Mono, Brand, StageBadge, Filters, UpgradeCard, SeatInvite, Toast, greeting, todayStr, isDailyWordPost });

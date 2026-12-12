@@ -298,7 +298,7 @@ function afterCommunityCursor(query, cursor, op) {
   return cursor ? query.or(`created_at.${op}."${cursor.at}",and(created_at.eq."${cursor.at}",id.${op}.${cursor.id})`) : query;
 }
 
-async function dbFetchPosts(userId, { wordId, filter = 'all', cursor = null }) {
+async function dbFetchPosts(userId, { wordId, filter = 'all', cursor = null, table = false }) {
   const replyFields = `id,user_id,name,stage,body,created_at,${reactionSelection('reply_reactions')}`;
   let query = sb.from('community_posts').select(
     `id,user_id,name,stage,category,daily_word_id,body,created_at,${reactionSelection('post_reactions')},replies_total:post_replies(count),reply_preview:post_replies(${replyFields})`,
@@ -316,18 +316,44 @@ async function dbFetchPosts(userId, { wordId, filter = 'all', cursor = null }) {
     .limit(COMMUNITY_PAGE_SIZE + 1);
   if (error) throw error;
   const rows = (data || []).slice(0, COMMUNITY_PAGE_SIZE);
+  const items = rows.map(row => ({
+    ...readCommunityItem(row),
+    category: row.category,
+    daily_word_id: row.daily_word_id,
+    replyCount: row.replies_total?.[0]?.count || 0,
+    replies: (row.reply_preview || []).map(readCommunityItem),
+    replyCursor: communityCursor(row.reply_preview?.at(-1)),
+  }));
+  const conversations = table ? await dbFetchTableConversations(items.map(item => item.id)) : null;
   return {
-    items: rows.map(row => ({
-      ...readCommunityItem(row),
-      category: row.category,
-      daily_word_id: row.daily_word_id,
-      replyCount: row.replies_total?.[0]?.count || 0,
-      replies: (row.reply_preview || []).map(readCommunityItem),
-      replyCursor: communityCursor(row.reply_preview?.at(-1)),
-    })),
+    items: conversations ? items.map(item => ({ ...item, ...conversations.get(item.id) })) : items,
+    nested: !!conversations,
     total: count ?? rows.length,
     next: data?.length > COMMUNITY_PAGE_SIZE ? communityCursor(rows.at(-1)) : null,
   };
+}
+
+function readTableComment(row) {
+  const replies = (row.nested_preview || []).map(readTableComment);
+  return {
+    ...readCommunityItem(row),
+    reactions: { with_you: Number(row.with_you), praying: Number(row.praying), amen: Number(row.amen) },
+    userReaction: row.my_reaction || null,
+    replies, replyCount: Number(row.nested_count) || 0, replyCursor: communityCursor(replies.at(-1)),
+  };
+}
+
+async function dbFetchTableConversations(postIds, parentId = null, cursor = null, limit = INITIAL_REPLIES) {
+  const { data, error } = await sb.rpc('get_table_conversations', {
+    p_post_ids: postIds, p_parent_id: parentId, p_after_at: cursor?.at || null,
+    p_after_id: cursor?.id || null, p_limit: limit,
+  });
+  if (error && ['PGRST202', '42883'].includes(error.code)) return null;
+  if (error) throw error;
+  return new Map((data || []).map(row => {
+    const replies = row.items.map(readTableComment);
+    return [row.post_id, { replyCount: Number(row.total), replies, replyCursor: communityCursor(replies.at(-1)) }];
+  }));
 }
 
 async function dbFetchReplies(userId, postId, cursor) {
@@ -357,12 +383,12 @@ async function dbWeeklyPromptLike(promptId, liked) {
 }
 
 /* Both clients use the UTC publishing day and the same tie breakers. */
-async function dbFetchDailyWord() {
+async function dbFetchDailyWord(id = null) {
   if (!sb) return null;
   const today = new Date().toISOString().slice(0, 10);
-  const { data, error } = await sb
-    .from('daily_words').select('id,date,type,body,reference,translation,reflection')
-    .lte('date', today)
+  let query = sb.from('daily_words').select('id,date,type,body,reference,translation,reflection').lte('date', today);
+  if (id) query = query.eq('id', id);
+  const { data, error } = await query
     .order('date', { ascending: false })
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
@@ -436,6 +462,25 @@ function useDailyWord(enabled = true) {
   return state;
 }
 
+function useLinkedDailyWord(id) {
+  const [record, setRecord] = React.useState(null);
+  const [retry, setRetry] = React.useState(0);
+  React.useEffect(() => {
+    if (!id) return;
+    let active = true;
+    setRecord({ id, word: null, loading: true, failed: false });
+    dbFetchDailyWord(id).then(word => {
+      if (active) setRecord({ id, word, loading: false, failed: false });
+    }).catch(error => {
+      console.error('[data] linked Daily Word', error);
+      if (active) setRecord({ id, word: null, loading: false, failed: true });
+    });
+    return () => { active = false; };
+  }, [id, retry]);
+  return { ...(record?.id === id ? record : { word: null, loading: true, failed: false }), retry: () => setRetry(n => n + 1) };
+}
+
+
 function formatWordDate(date) {
   return new Date(date + 'T00:00:00Z').toLocaleDateString('en-US', {
     weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC',
@@ -446,8 +491,8 @@ function savedWordKey(word) {
   return word.id || word.reference;
 }
 
-async function shareDailyWord() {
-  const url = new URL('/daily-word', window.location.origin).href;
+async function shareDailyWord(readingId) {
+  const url = new URL(readingId ? '/word?reading=' + encodeURIComponent(readingId) : '/daily-word', window.location.origin).href;
   try {
     if (navigator.share) {
       await navigator.share({ title: 'Daily Word', url });
@@ -767,11 +812,11 @@ async function migrateLocalSavedWords(user, cloudWords, isCurrent) {
 }
 
 /* Insert a reply and return it in reply shape. */
-async function dbCreateReply({ postId, userId, name, location, stage, body }) {
+async function dbCreateReply({ postId, parentId, userId, name, location, stage, body }) {
   if (!sb) return null;
   const { data, error } = await sb
     .from('post_replies')
-    .insert({ post_id: postId, user_id: userId, name, location, stage, body })
+    .insert({ post_id: postId, user_id: userId, name, location, stage, body, ...(parentId ? { parent_reply_id: parentId } : {}) })
     .select().single();
   if (error) { console.error('[data] dbCreateReply', error); return null; }
   return {

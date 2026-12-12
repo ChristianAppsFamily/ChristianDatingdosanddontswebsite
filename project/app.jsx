@@ -114,9 +114,29 @@ function tweaksEnabled() {
 
 const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
+function requestedReading() {
+  const id = new URLSearchParams(window.location.search).get('reading');
+  return isUuid(id) ? id : null;
+}
+
+function findConversationReply(post, id) {
+  return post?.replies.find(row => row.id === id) || post?.replies.flatMap(row => row.replies || []).find(row => row.id === id);
+}
+
+function mapConversationReply(post, id, transform) {
+  return { ...post, replies: post.replies.map(row => {
+    if (row.id === id) return transform(row);
+    if (row.replies?.some(child => child.id === id)) {
+      return { ...row, replies: row.replies.map(child => child.id === id ? transform(child) : child) };
+    }
+    return row;
+  }) };
+}
+
 function App() {
   const [tweaks, setTweak] = useTweaks(DEFAULT_TWEAKS);
   const [screen, setScreen] = useState(getInitialScreen);
+  const [readingId, setReadingId] = useState(requestedReading);
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [tableFilter, setTableFilter] = useState('all');
@@ -218,7 +238,9 @@ function App() {
   }, [user?.id, currentAccount]);
 
   const onWordPage = screen === 'word' && !!currentAccount.id;
-  const wordState = useDailyWord(onWordPage);
+  const currentWord = useDailyWord(onWordPage && !readingId);
+  const linkedWord = useLinkedDailyWord(onWordPage ? readingId : null);
+  const wordState = readingId ? linkedWord : currentWord;
   const onTable = screen === 'dashboard' || screen === 'table';
   const feedKind = onTable ? 'table' : onWordPage && wordState.word?.id ? 'word' : null;
   const community = useCommunityFeed(currentAccount, feedKind, onWordPage ? wordState.word?.id : null, onTable ? tableFilter : 'all');
@@ -363,7 +385,9 @@ function App() {
     const currentScreen = screenFromPathname(window.location.pathname);
     const carriedPlan = TRIAL_PLAN_ROUTES.includes(currentScreen) && TRIAL_PLAN_ROUTES.includes(next) ? currentTrialPlan() : null;
     const plan = opts.plan || carriedPlan;
-    const path = pathFromScreen(next) + (plan ? '?plan=' + plan : '');
+    const linked = next === 'word' && isUuid(opts.wordId) ? opts.wordId : null;
+    setReadingId(linked);
+    const path = pathFromScreen(next) + (linked ? '?reading=' + encodeURIComponent(linked) : plan ? '?plan=' + plan : '');
     const hash = opts.hash ?? (next === 'landing' && window.location.hash === '#pricing' ? '#pricing' : '');
     const url = path + hash;
     if (opts.replace) {
@@ -399,6 +423,7 @@ function App() {
     const onPop = (event) => {
       const next = screenFromPathname(window.location.pathname) || 'landing';
       setScreen(next);
+      setReadingId(next === 'word' ? requestedReading() : null);
       setJournalContext(next === 'journal' ? event.state?.journalContext || null : null);
       setTweak('startScreen', next);
       if (next === 'landing' && HOME_SECTION_HASHES.includes(window.location.hash)) {
@@ -481,7 +506,7 @@ function App() {
   const applyReaction = async (postId, kind, replyId = null) => {
     const scope = accountSession.current;
     const post = posts.find(item => item.id === postId);
-    const target = replyId ? post?.replies.find(item => item.id === replyId) : post;
+    const target = replyId ? findConversationReply(post, replyId) : post;
     if (!scope.id || !target || !isUuid(target.id)) return;
     const pending = scope.reactionWrites ??= new Set();
     if (pending.has(target.id)) return;
@@ -505,7 +530,7 @@ function App() {
     };
     setPosts(items => items.map(item => {
       if (item.id !== postId) return item;
-      return replyId ? { ...item, replies: item.replies.map(reply => reply.id === replyId ? react(reply) : reply) } : react(item);
+      return replyId ? mapConversationReply(item, replyId, react) : react(item);
     }));
   };
 
@@ -534,16 +559,22 @@ function App() {
     return handleSubmitPost({ body, category: 'word', dailyWordId: wordState.word.id });
   };
 
-  const sendReply = async (postId, body) => {
+  const sendReply = async (postId, body, parentId = null) => {
     const scope = accountSession.current;
+    if (parentId && (!community.nested || feedKind !== 'table')) return null;
     const reply = await dbCreateReply({
-      postId, userId: scope.id, name: user.name, location: user.city,
+      postId, parentId, userId: scope.id, name: user.name, location: user.city,
       stage: user.stage, body,
     });
     if (!reply || accountSession.current !== scope) return null;
+    const append = (thread) => {
+      if (thread.replies.some(row => row.id === reply.id)) return thread;
+      return { ...thread, replies: [...thread.replies, { ...reply, replies: [], replyCount: 0, replyCursor: null }],
+        replyCount: thread.replyCount + 1, latestReply: reply.id };
+    };
     setPosts(items => items.map(post => {
-      if (post.id !== postId || post.replies.some(row => row.id === reply.id)) return post;
-      return { ...post, replies: [...post.replies, reply], replyCount: post.replyCount + 1, latestReply: reply.id };
+      if (post.id !== postId) return post;
+      return parentId ? mapConversationReply(post, parentId, append) : append(post);
     }));
     return reply;
   };
@@ -551,15 +582,22 @@ function App() {
   const canEngage = postId => feedKind === 'word' && posts.some(post => post.id === postId && post.daily_word_id === wordState.word?.id)
     || requirePro();
 
-  const moreReplies = async (post) => {
+  const moreReplies = async (post, comment = null) => {
     try {
-      const page = await dbFetchReplies(currentAccount.id, post.id, post.replyCursor);
-      if (accountSession.current !== currentAccount) return false;
+      const cursor = (comment || post).replyCursor;
+      const page = community.nested
+        ? (await dbFetchTableConversations([post.id], comment?.id, cursor, REPLY_PAGE_SIZE))?.get(post.id)
+        : await dbFetchReplies(currentAccount.id, post.id, cursor);
+      if (!page || accountSession.current !== currentAccount) return false;
+      const merge = (thread) => {
+        const replies = [...new Map([...thread.replies, ...(page.replies || page.items)].map(reply => [reply.id, reply])).values()]
+          .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+        return { ...thread, replies, replyCount: page.replyCount ?? thread.replyCount,
+          replyCursor: page.replyCursor || page.cursor || thread.replyCursor };
+      };
       setPosts(items => items.map(item => {
         if (item.id !== post.id) return item;
-        const replies = [...new Map([...item.replies, ...page.items].map(reply => [reply.id, reply])).values()]
-          .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
-        return { ...item, replies, replyCursor: page.cursor || item.replyCursor };
+        return comment ? mapConversationReply(item, comment.id, merge) : merge(item);
       }));
       return true;
     } catch (error) {
@@ -607,13 +645,8 @@ function App() {
       setToast(res.error?.message || 'Could not update that reply.');
       return false;
     }
-    setPosts(prev => prev.map(p => {
-      if (p.id !== postId) return p;
-      return {
-        ...p,
-        replies: (p.replies || []).map(r => (r.id === replyId ? { ...r, body: res.body } : r)),
-      };
-    }));
+    setPosts(prev => prev.map(post => post.id === postId
+      ? mapConversationReply(post, replyId, row => ({ ...row, body: res.body })) : post));
     setToast('Reply updated');
     return true;
   };
@@ -625,10 +658,22 @@ function App() {
       setToast(res.error?.message || 'Could not delete that reply.');
       return false;
     }
-    setPosts(prev => prev.map(p => {
-      if (p.id !== postId) return p;
-      return { ...p, replies: p.replies.filter(r => r.id !== replyId), replyCount: Math.max(0, p.replyCount - 1) };
+    const remove = thread => ({ ...thread, replies: thread.replies.filter(row => row.id !== replyId),
+      replyCount: Math.max(0, thread.replyCount - 1) });
+    const post = posts.find(item => item.id === postId);
+    const parent = post?.replies.find(row => row.replies?.some(child => child.id === replyId));
+    setPosts(items => items.map(item => {
+      if (item.id !== postId) return item;
+      return parent ? mapConversationReply(item, parent.id, remove) : remove(item);
     }));
+    if (community.nested && !parent) {
+      // Deleting a comment promotes its replies. Refresh this post's preview and count.
+      try {
+        const threads = await dbFetchTableConversations([postId]);
+        const refreshed = threads?.get(postId);
+        if (refreshed) setPosts(items => items.map(item => item.id === postId ? { ...item, ...refreshed } : item));
+      } catch (error) { console.error('[community] refresh after delete', error); }
+    }
     setToast('Reply removed');
     return true;
   };
@@ -704,7 +749,7 @@ function App() {
   };
 
   const onShareWord = async () => {
-    const message = await shareDailyWord();
+    const message = await shareDailyWord(readingId);
     if (message) setToast(message);
   };
 
@@ -790,7 +835,7 @@ function App() {
     openSeat: () => setSeatOpen(true),
     react: (postId, kind) => canEngage(postId) && applyReaction(postId, kind),
     replyReact: (postId, replyId, kind) => canEngage(postId) && applyReaction(postId, kind, replyId),
-    reply: (postId, body) => canEngage(postId) ? sendReply(postId, body) : null,
+    reply: (postId, body, parentId) => canEngage(postId) ? sendReply(postId, body, parentId) : null,
     moreReplies,
     report,
     post: handleSubmitPost,
@@ -834,8 +879,7 @@ function App() {
       <AppShell key={activeUser.id} user={activeUser} route={route} onNav={navigate}>
         {route === 'table' && (
           <TablePage user={activeUser} isPro={isPro} feed={community} filter={tableFilter} onFilter={setTableFilter}
-            saved={libraryReady ? saved : []} libraryStatus={libraryStatus}
-            onSave={onSaveWord} onShare={onShareWord} h={memberHandlers} onNav={navigate} />
+            h={memberHandlers} onNav={navigate} />
         )}
         {route === 'word' && (
           <WordPage user={activeUser} feed={community} wordState={wordState}
