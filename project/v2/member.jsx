@@ -236,14 +236,16 @@ function ReadingStatus({ loading, failed, retry }) {
   </div>;
 }
 
-function WordPage({ user, feed, wordState, saved, libraryStatus, onSave, onShare, onNav, h }) {
+function WordPage({ user, feed, wordState, saved, libraryStatus, onSave, onShare, onNav, h, devotionalPreview = false }) {
   const { word, loading, failed } = wordState;
   const savedReading = !!word && saved.includes(savedWordKey(word));
+  const preview = devotionalPreview && word?.id === DEVOTIONAL_PREVIEW.id;
   return (
     <main className="reader" data-screen-label="06 Daily Word" aria-label="Daily Word">
       <div className="wrap reader-layout">
         <div className="reader-col">
-          {word ? <DailyWordReading word={word} actions={
+          {preview && <p className="reader-devotional-label">Test devotional</p>}
+          {word ? <DailyWordReading word={preview ? { ...word, ...DEVOTIONAL_PREVIEW } : word} actions={
             <DailyWordActionBar saved={savedReading} ready={libraryStatus === 'ready' || libraryStatus === 'error'}
               onSave={() => onSave(word)} onShare={onShare} onJournal={() => onNav('journal', { word })} />
           } /> : <ReadingStatus loading={loading} failed={failed} retry={wordState.retry || (() => loadSharedDailyWord(true))} />}

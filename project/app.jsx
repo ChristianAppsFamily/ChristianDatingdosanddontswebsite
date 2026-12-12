@@ -6,8 +6,9 @@ const DEFAULT_TWEAKS = /*EDITMODE-BEGIN*/{
   "startScreen": "landing"
 }/*EDITMODE-END*/;
 
-const MEMBER_ROUTES = ['dashboard', 'table', 'word', 'journal', 'journalHistory', 'library', 'checklist'];
+const MEMBER_ROUTES = ['dashboard', 'table', 'word', 'devotionalPreview', 'journal', 'journalHistory', 'library', 'checklist'];
 const GUARDED_ROUTES = [...MEMBER_ROUTES, 'onboarding', 'admin'];
+const SIGN_IN_RETURN_ROUTES = ['admin', 'devotionalPreview'];
 const TRIAL_PLAN_ROUTES = ['signup', 'login', 'forgot', 'onboarding'];
 const HOME_SECTION_HASHES = ['#pricing', '#what-you-get', '#feature-daily-word', '#feature-weekly-question', '#the-table', '#download-app'];
 
@@ -20,6 +21,7 @@ const SCREEN_PATHS = {
   dashboard: '/dashboard',
   table: '/dashboard',
   word: '/word',
+  devotionalPreview: '/daily-word-preview',
   journal: '/library?tab=journal',
   journalHistory: '/library/history',
   library: '/library',
@@ -42,6 +44,7 @@ const PATH_TO_SCREEN = {
   '/onboarding': 'onboarding',
   '/dashboard': 'dashboard',
   '/word': 'word',
+  '/daily-word-preview': 'devotionalPreview',
   '/journal': 'journal',
   '/library/history': 'journalHistory',
   '/library': 'library',
@@ -241,10 +244,12 @@ function App() {
     if (user) hydrateLibrary(user);
   }, [user?.id, currentAccount]);
 
-  const onWordPage = screen === 'word' && !!currentAccount.id;
-  const currentWord = useDailyWord((onWordPage && !readingId) || screen === 'journal' && !!currentAccount.id);
-  const linkedWord = useLinkedDailyWord(onWordPage ? readingId : null);
-  const wordState = readingId ? linkedWord : currentWord;
+  const devotionalPreview = screen === 'devotionalPreview';
+  const onWordPage = (screen === 'word' || devotionalPreview) && !!currentAccount.id;
+  const selectedReading = devotionalPreview ? DEVOTIONAL_PREVIEW.id : readingId;
+  const currentWord = useDailyWord((onWordPage && !selectedReading) || screen === 'journal' && !!currentAccount.id);
+  const linkedWord = useLinkedDailyWord(onWordPage ? selectedReading : null);
+  const wordState = selectedReading ? linkedWord : currentWord;
   const onTable = screen === 'dashboard' || screen === 'table';
   const feedKind = onTable ? 'table' : onWordPage && wordState.word?.id ? 'word' : null;
   const community = useCommunityFeed(currentAccount, feedKind, onWordPage ? wordState.word?.id : null, onTable ? tableFilter : 'all');
@@ -391,7 +396,8 @@ function App() {
     const plan = opts.plan || carriedPlan;
     const linked = ['word', 'daily-word'].includes(next) && isUuid(opts.wordId) ? opts.wordId : null;
     setReadingId(linked);
-    const path = pathFromScreen(next) + (linked ? '?reading=' + encodeURIComponent(linked) : plan ? '?plan=' + plan : opts.adminReturn ? '?next=admin' : '');
+    const returnTo = SIGN_IN_RETURN_ROUTES.includes(opts.returnTo) ? opts.returnTo : null;
+    const path = pathFromScreen(next) + (linked ? '?reading=' + encodeURIComponent(linked) : plan ? '?plan=' + plan : returnTo ? '?next=' + returnTo : '');
     const hash = opts.hash ?? (next === 'landing' && window.location.hash === '#pricing' ? '#pricing' : '');
     const url = path + hash;
     if (opts.replace) {
@@ -419,7 +425,7 @@ function App() {
   // Member screens need a signed-in member. Everyone else is sent to sign in.
   useEffect(() => {
     if (!authReady) return;
-    if (!user && GUARDED_ROUTES.includes(screen)) navigate('login', { replace: true, adminReturn: screen === 'admin' });
+    if (!user && GUARDED_ROUTES.includes(screen)) navigate('login', { replace: true, returnTo: screen });
     if (user && !user.stage && MEMBER_ROUTES.includes(screen)) navigate('onboarding', { replace: true });
   }, [authReady, user, screen, navigate]);
 
@@ -477,8 +483,9 @@ function App() {
     if (!profile) throw new Error('Could not load your profile. Try again.');
     setAccount(profile);
 
-    if (new URLSearchParams(window.location.search).get('next') === 'admin') {
-      navigate('admin', { replace: true });
+    const returnTo = new URLSearchParams(window.location.search).get('next');
+    if (SIGN_IN_RETURN_ROUTES.includes(returnTo)) {
+      navigate(returnTo, { replace: true });
     } else if (profile.stage && currentTrialPlan()) {
       navigate('landing', { plan: currentTrialPlan(), hash: '#pricing' });
     } else {
@@ -889,7 +896,7 @@ function App() {
   } else if (screen === 'onboarding') {
     view = <Onboarding stage={user.stage} onComplete={handleOnboardingComplete} onNav={navigate} />;
   } else if (MEMBER_ROUTES.includes(screen)) {
-    const route = screen === 'dashboard' || screen === 'table' ? 'table' : screen;
+    const route = screen === 'dashboard' || screen === 'table' ? 'table' : devotionalPreview ? 'word' : screen;
     view = (
       <AppShell key={activeUser.id} user={activeUser} route={route} onNav={navigate}>
         {route === 'table' && (
@@ -897,7 +904,7 @@ function App() {
             h={memberHandlers} onNav={navigate} />
         )}
         {route === 'word' && (
-          <WordPage user={activeUser} feed={community} wordState={wordState}
+          <WordPage user={activeUser} feed={community} wordState={wordState} devotionalPreview={devotionalPreview}
             saved={libraryReady ? saved : []} libraryStatus={libraryStatus}
             onSave={onSaveWord} onShare={onShareWord} onNav={navigate}
             h={{ ...memberHandlers, comment: wordState.word?.id ? handleWordComment : null }} />

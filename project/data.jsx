@@ -382,6 +382,17 @@ async function dbWeeklyPromptLike(promptId, liked) {
   return { count: Number(data[0].like_count), liked: data[0].liked };
 }
 
+// The signed-in test route displays this devotional with the existing Proverbs 4:23 reading.
+const DEVOTIONAL_PREVIEW = {
+  id: '25173080-0c3d-4ebf-9ea6-a00a87a637a1',
+  devotional_title: 'Guard your heart with wisdom.',
+  devotional_body: [
+    "Guarding your heart doesn't mean closing yourself off to love. It means being intentional about what you allow to shape your thoughts, emotions and decisions.",
+    'In every season of relationships, excitement can sometimes move faster than wisdom. God invites us to slow down, seek His direction and recognize the difference between what we desire and what is good for us.',
+    'Today, consider whether your choices are being led by your emotions or grounded in your faith. You can love openly while still walking in discernment.',
+  ].join('\n\n'),
+};
+
 /* Both clients use the UTC publishing day and the same tie breakers. */
 async function dbFetchDailyWord(id = null) {
   if (!sb) return null;
