@@ -95,3 +95,30 @@ test('editing a journal entry keeps its prompt, date and Daily Word association'
   assert.equal(result.entry.date, entry.entry_date);
   assert.equal(result.entry.daily_word_id, entry.daily_word_id);
 });
+
+test('Journal only accepts a published question for the current stage and UTC week', async () => {
+  const date = '2026-12-06';
+  const current = { id: 'prompt', stage: 'engaged', question: 'The current question', week_start: '2026-11-30' };
+  let response;
+  const window = {};
+  vm.runInNewContext(source, {
+    window, console,
+    sb: { async rpc(rpc, { p_date }) {
+      assert.equal(rpc, 'get_weekly_prompt');
+      assert.equal(p_date, date);
+      return response;
+    } },
+  });
+  for (const [rows, expected] of [
+    [[current], current],
+    [[{ ...current, stage: 'seeking' }], null],
+    [[{ ...current, week_start: '2026-11-29' }], null],
+    [[{ ...current, week_start: '2026-12-07' }], null],
+    [[], null],
+  ]) {
+    response = { data: rows, error: null };
+    assert.equal(await window.dbFetchWeeklyPrompt('engaged', date), expected);
+  }
+  response = { data: null, error: { code: 'PGRST202' } };
+  assert.equal(await window.dbFetchWeeklyPrompt('engaged', date), null);
+});

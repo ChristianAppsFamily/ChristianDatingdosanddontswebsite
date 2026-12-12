@@ -83,9 +83,77 @@ function useSharedChecklist(userId, activeRoute) {
   };
 }
 
+function DailyGuidance() {
+  const day = usePublishingDay();
+  const [record, setRecord] = useState(null);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let active = true, request = 0;
+    const load = async () => {
+      const current = ++request;
+      try {
+        const pair = await dbFetchDailyGuidance(day);
+        if (active && request === current) setRecord({ day, pair });
+      } catch {
+        if (active && request === current) setRecord({ day, failed: true });
+      }
+    };
+    load();
+    window.addEventListener('focus', load);
+    return () => { active = false; window.removeEventListener('focus', load); };
+  }, [day, attempt]);
+  const result = record?.day === day ? record : null;
+  return <section className="daily-guidance" aria-label="Daily guidance">
+    <h1 className="devotional-heading">{formatWordDate(result?.pair?.publish_on || day)}</h1>
+    {result?.pair && <GuidanceCarousel key={day} pair={result.pair} />}
+    {result?.failed && <button type="button" className="conversation-text" onClick={() => retry(n => n + 1)}>Retry daily guidance</button>}
+  </section>;
+}
+
+function GuidanceCarousel({ pair }) {
+  const slides = useRef(null);
+  const dots = useRef([]);
+  const [index, setIndex] = useState(0);
+  const labels = ['Do of the Day', 'Don’t of the Day'];
+  const go = (to, moveFocus = false) => {
+    const track = slides.current;
+    track.scrollTo({ left: track.clientWidth * to, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    if (moveFocus) dots.current[to]?.focus({ preventScroll: true });
+  };
+  const onKey = event => {
+    const target = { ArrowLeft: 0, ArrowRight: 1, Home: 0, End: 1 }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    go(target, true);
+  };
+  return <div className="guidance-carousel" aria-roledescription="carousel" role="group" aria-label="Do and Don’t of the Day" onKeyDown={onKey}>
+    <div className="guidance-track" ref={slides} onScroll={event => {
+      const track = event.currentTarget;
+      setIndex(Math.max(0, Math.min(1, Math.round(track.scrollLeft / track.clientWidth))));
+    }}>
+      {['do', 'dont'].map((kind, i) => <article key={kind} className={'guidance-card ' + kind} aria-hidden={i !== index}>
+        <div><p className="guidance-label">{labels[i]}</p>
+          <button className="guidance-arrow" type="button" tabIndex={i === index ? 0 : -1}
+            aria-label={i === 0 ? 'Next: Don’t of the Day' : 'Previous: Do of the Day'} onClick={event => go(1 - i, event.detail === 0)}>
+            <Icon name={i === 0 ? 'arrow-right' : 'arrow-left'} />
+          </button>
+        </div>
+        <h2>{pair[kind + '_headline']}</h2>
+        <p>{pair[kind + '_guidance']}</p>
+        <cite>{pair[kind + '_scripture']}</cite>
+      </article>)}
+    </div>
+    <div className="guidance-dots" role="group" aria-label="Choose guidance card">
+      {labels.map((label, i) => <button key={label} ref={el => { dots.current[i] = el; }} type="button"
+        aria-label={label} aria-pressed={i === index} onClick={() => go(i)}><span /></button>)}
+    </div>
+  </div>;
+}
+
 function ChecklistPage({ stage, accountId, checklist }) {
   const [kind, setKind] = useState('do');
   const [draft, setDraft] = useState('');
+  const [adding, setAdding] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const { data, unavailable, saving, message } = checklist;
   const items = data?.items ?? [];
@@ -101,7 +169,7 @@ function ChecklistPage({ stage, accountId, checklist }) {
   const label = kind === 'do' ? 'Do' : 'Don’t';
   const addItem = async (event) => {
     event.preventDefault();
-    if (draft.trim() && await checklist.add(kind, draft.trim())) setDraft('');
+    if (draft.trim() && await checklist.add(kind, draft.trim())) { setDraft(''); setAdding(false); }
   };
   const suggestionGroup = (heading, rows) => rows.length > 0 && (
     <section className="checklist-group" key={heading}>
@@ -124,7 +192,8 @@ function ChecklistPage({ stage, accountId, checklist }) {
 
   return (
     <main className="checklist-page">
-      <h1 className="display">Do’s &amp; Don’ts</h1>
+      <DailyGuidance />
+      <h2 className="devotional-heading">My Do’s &amp; Don’ts</h2>
       {!data ? (
         <section>
           <p role="status">{unavailable ? 'The checklist is unavailable right now.' : 'Loading your checklist…'}</p>
@@ -133,15 +202,13 @@ function ChecklistPage({ stage, accountId, checklist }) {
       ) : (
         <>
           <div className="checklist-progress">
-            <div aria-live="polite"><strong>{completed} of {items.length} completed</strong><span>{percent}%</span></div>
+            <div aria-live="polite">{completed} of {items.length} checked</div>
             <progress aria-label="Checklist completion" value={percent} max="100" />
           </div>
           <div role="group" className="checklist-kinds" aria-label="Checklist category">
             {CHECKLIST_TABS.map(([key, name]) => {
-              const group = items.filter(item => item.kind === key);
-              const count = group.filter(item => checked.has(item.id)).length;
               return <button key={key} type="button" className="chip" aria-pressed={kind === key} disabled={saving}
-                onClick={() => { setKind(key); setDraft(''); }}>{name} ({count}/{group.length})</button>;
+                onClick={() => { setKind(key); setDraft(''); setAdding(false); }}>{name}</button>;
             })}
           </div>
           <ul className="checklist-list">
@@ -154,18 +221,18 @@ function ChecklistPage({ stage, accountId, checklist }) {
                   onClick={() => { if (window.confirm('Remove this item from your list?')) checklist.remove(item.id); }}>Remove</button>}
               </li>
             ))}
+            <li className="checklist-row checklist-add">
+              {adding ? <form onSubmit={addItem}>
+                <input aria-label={'Add your own ' + label} placeholder={'Add your own ' + label} className="input" autoFocus
+                  value={draft} maxLength={120} disabled={saving} onChange={event => setDraft(event.target.value)} />
+                <button className="btn btn-primary btn-sm" disabled={!draft.trim() || saving}>Add</button>
+                <button type="button" className="conversation-text" aria-label="Cancel" onClick={() => setAdding(false)}><Icon name="x" /></button>
+              </form> : <button type="button" className="conversation-text" onClick={() => setAdding(true)}><Icon name="plus" />Add your own {label}</button>}
+            </li>
           </ul>
-          <form className="checklist-add" onSubmit={addItem}>
-            <label htmlFor="personal-checklist-item">Add your own {label}</label>
-            <div>
-              <input id="personal-checklist-item" className="input" value={draft} maxLength={120} disabled={saving}
-                onChange={event => setDraft(event.target.value)} />
-              <button className="btn btn-primary btn-sm" disabled={!draft.trim() || saving}>Add item</button>
-            </div>
-          </form>
           {message && <p role="alert" className="hint">{message}</p>}
-          <button type="button" className="btn btn-line btn-sm" aria-expanded={showSuggestions}
-            onClick={() => setShowSuggestions(!showSuggestions)}>{showSuggestions ? 'Hide suggestions' : 'Browse suggestions'}</button>
+          <button type="button" className="conversation-text checklist-browse" aria-expanded={showSuggestions}
+            onClick={() => setShowSuggestions(!showSuggestions)}><Icon name="lightbulb" />{showSuggestions ? 'Hide suggestions' : 'Browse suggestions'}<Icon name="chevron-right" /></button>
           {showSuggestions && (
             <div className="checklist-suggestions">
               <h2>Suggestions</h2>

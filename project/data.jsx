@@ -491,14 +491,15 @@ function savedWordKey(word) {
   return word.id || word.reference;
 }
 
-async function shareDailyWord(readingId) {
-  const url = new URL(readingId ? '/word?reading=' + encodeURIComponent(readingId) : '/daily-word', window.location.origin).href;
+async function shareDailyWord(readingId, reading = null) {
+  const url = reading && !readingId ? null : new URL(readingId ? '/word?reading=' + encodeURIComponent(readingId) : '/daily-word', window.location.origin).href;
+  const text = reading ? [reading.body, [reading.reference, reading.translation].filter(Boolean).join(' · ')].filter(Boolean).join('\n\n') : '';
   try {
     if (navigator.share) {
-      await navigator.share({ title: 'Daily Word', url });
+      await navigator.share({ title: 'Daily Word', ...(text && { text }), ...(url && { url }) });
     } else {
-      await navigator.clipboard.writeText(url);
-      return 'Link copied';
+      await navigator.clipboard.writeText([text, url].filter(Boolean).join('\n\n'));
+      return text ? 'Reading copied' : 'Link copied';
     }
   } catch (error) {
     if (error.name !== 'AbortError') return 'You can copy the link from the Daily Word page.';
@@ -713,18 +714,41 @@ async function dbDeleteJournalEntry({ userId, id, isCurrent }) {
   return { ok: true, id: data.id };
 }
 
-async function dbFetchWeeklyPrompt(stage) {
+function usePublishingDay() {
+  const [day, setDay] = React.useState(utcDateString);
+  React.useEffect(() => {
+    let timer;
+    const refresh = () => {
+      setDay(utcDateString());
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 86_400_000 - Date.now() % 86_400_000);
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { clearTimeout(timer); window.removeEventListener('focus', refresh); };
+  }, []);
+  return day;
+}
+
+async function dbFetchWeeklyPrompt(stage, today = utcDateString()) {
   if (!sb) return null;
-  const today = new Date().toISOString().slice(0, 10);
   const { data, error } = await sb.rpc('get_weekly_prompt', { p_date: today });
-  if (error) {
-    console.error('[data] dbFetchWeeklyPrompt', error);
-    return null;
-  }
+  if (error) return null;
   const row = Array.isArray(data) ? data[0] : data;
-  if (row) return row;
-  // Fallback when RPC/schema not applied yet.
-  return WEEKLY_PROMPTS[stage] ? { question: WEEKLY_PROMPTS[stage].question, id: null, stage } : null;
+  const monday = new Date(today + 'T00:00:00Z');
+  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+  return row?.id && row.stage === stage && row.week_start >= utcDateString(monday) && row.week_start <= today
+    ? row : null;
+}
+
+async function dbFetchDailyGuidance(day) {
+  if (!sb) return null;
+  const { data, error } = await sb.from('daily_guidance')
+    .select('publish_on,do_headline,do_guidance,do_scripture,dont_headline,dont_guidance,dont_scripture')
+    .eq('publish_on', day).order('stage', { nullsFirst: false }).limit(1).maybeSingle();
+  if (['PGRST205', '42P01'].includes(error?.code)) return null;
+  if (error) throw error;
+  return data;
 }
 
 function readLocalJournalBackup(user) {

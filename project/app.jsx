@@ -6,7 +6,7 @@ const DEFAULT_TWEAKS = /*EDITMODE-BEGIN*/{
   "startScreen": "landing"
 }/*EDITMODE-END*/;
 
-const MEMBER_ROUTES = ['dashboard', 'table', 'word', 'journal', 'library', 'checklist'];
+const MEMBER_ROUTES = ['dashboard', 'table', 'word', 'journal', 'journalHistory', 'library', 'checklist'];
 const GUARDED_ROUTES = [...MEMBER_ROUTES, 'onboarding'];
 const TRIAL_PLAN_ROUTES = ['signup', 'login', 'forgot', 'onboarding'];
 const HOME_SECTION_HASHES = ['#pricing', '#what-you-get', '#feature-daily-word', '#feature-weekly-question', '#the-table', '#download-app'];
@@ -21,6 +21,7 @@ const SCREEN_PATHS = {
   table: '/dashboard',
   word: '/word',
   journal: '/library?tab=journal',
+  journalHistory: '/library/history',
   library: '/library',
   checklist: '/checklist',
   'daily-word': '/daily-word',
@@ -41,6 +42,7 @@ const PATH_TO_SCREEN = {
   '/dashboard': 'dashboard',
   '/word': 'word',
   '/journal': 'journal',
+  '/library/history': 'journalHistory',
   '/library': 'library',
   '/checklist': 'checklist',
   '/daily-word': 'daily-word',
@@ -238,7 +240,7 @@ function App() {
   }, [user?.id, currentAccount]);
 
   const onWordPage = screen === 'word' && !!currentAccount.id;
-  const currentWord = useDailyWord(onWordPage && !readingId);
+  const currentWord = useDailyWord((onWordPage && !readingId) || screen === 'journal' && !!currentAccount.id);
   const linkedWord = useLinkedDailyWord(onWordPage ? readingId : null);
   const wordState = readingId ? linkedWord : currentWord;
   const onTable = screen === 'dashboard' || screen === 'table';
@@ -375,7 +377,7 @@ function App() {
       target = 'landing';
     }
     const context = target === 'journal'
-      ? opts.word ? { word: opts.word } : opts.prompt ? { prompt: opts.prompt } : null
+      ? opts.word ? { word: opts.word } : null
       : null;
     setJournalContext(context);
     const next = target === 'table' ? 'dashboard' : target;
@@ -713,12 +715,20 @@ function App() {
   const saved = [...savedWords, ...visibleDeviceSaves].map(savedWordKey);
 
   const onSaveWord = async (word) => {
-    if (!libraryReady || libraryStatus === 'loading' || !word.id) return;
+    if (!libraryReady || libraryStatus === 'loading') return;
     const scope = accountSession.current;
     if (scope !== libraryOwner || scope.savingWord) return;
+    const key = savedWordKey(word);
+    if (!word.id) {
+      if (visibleDeviceSaves.some(value => savedWordKey(value) === key)) {
+        scope.savedRevision += 1;
+        finishSavedWordImport(user, key);
+        setDeviceSaves(readLocalSavedWords(user));
+      }
+      return;
+    }
     scope.savingWord = true;
     scope.savedRevision += 1;
-    const key = savedWordKey(word);
     const inCloud = savedWords.some(value => value.id === word.id);
     const onDevice = visibleDeviceSaves.some(value => value.id === word.id);
     try {
@@ -791,7 +801,6 @@ function App() {
           : [res.entry, ...current.entries],
         drafts: current.drafts.filter(draft => draft.id !== payload.id),
       });
-      setToast('Saved to your journal');
       return res;
     } finally {
       scope.writingJournal = false;
@@ -894,23 +903,24 @@ function App() {
             deviceSaves={libraryReady ? visibleDeviceSaves : []}
             libraryStatus={libraryReady ? libraryStatus : 'loading'}
             onNav={navigate}
+            onSave={onSaveWord}
+            onShare={async word => { const result = await shareDailyWord(word.id, word); if (result) setToast(result); }}
           >
             {route === 'journal' && (
               <JournalPage
-                key={journalContext?.word?.id || journalContext?.prompt?.id || 'weekly'}
+                key={journalContext?.word?.id || (journalContext?.word ? savedWordKey(journalContext.word) : 'today')}
                 user={activeUser}
-                entries={libraryReady ? journal.entries : []}
-                drafts={libraryReady ? journal.drafts : []}
                 journalStatus={libraryReady ? journalStatus : 'loading'}
                 journalContext={journalContext}
                 onSaveEntry={onSaveEntry}
-                onDeleteEntry={onDeleteEntry}
-                onDismissDraft={onDismissDraft}
-                onNav={navigate}
+                wordState={currentWord}
               />
             )}
           </LibraryPage>
         )}
+        {route === 'journalHistory' && <JournalHistory entries={libraryReady ? journal.entries : []}
+          drafts={libraryReady ? journal.drafts : []} journalStatus={libraryReady ? journalStatus : 'loading'}
+          onSaveEntry={onSaveEntry} onDeleteEntry={onDeleteEntry} onDismissDraft={onDismissDraft} onNav={navigate} />}
       </AppShell>
     );
   }

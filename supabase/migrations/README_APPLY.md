@@ -91,3 +91,11 @@ Test with two signed-in accounts. Like from both, reload, and unlike from one. E
 ## The Table conversations (0009)
 
 With separate production approval, apply [0009](0009_table_conversations.sql) after the shared community migrations. It adds Question as a post category, optional links from replies to their parent comment, and bounded conversation reads. Existing replies remain top-level comments and existing reactions retain their records. Until 0009 is applied, clients use the existing flat comments and existing post categories.
+
+## Daily guidance and Journal prompts (0010)
+
+Apply [0010](0010_daily_guidance.sql) after the existing Daily Word and Journal schema, with separate production approval. The weekly question likes feature uses [0008](0008_weekly_question_likes.sql) and its existing question IDs. Apply that migration separately if it is still pending.
+
+Use the Supabase Dashboard Table Editor as the publishing control. In `daily_guidance`, insert or import one general row per publication date with a headline, supporting sentence and Scripture reference for each card. Schedule both cards together by setting `publish_on`. Leave `stage` empty for the general pair. An optional pair for a specific stage overrides the general pair for those members. Future pairs become available at midnight UTC, on the same schedule as Daily Word. The checklist remains available when a pair is missing. Fill every upcoming date to maintain daily coverage.
+
+In `weekly_prompts`, publish the question under the intended stage (`seeking`, `dating`, `engaged` or `starting`) and the Monday date of its UTC publication week. Use the existing row for corrections so its likes and Journal links retain the same ID. Verify the member sees only their current question in Journal, and that an account with no current question sees the Scripture and editor.
