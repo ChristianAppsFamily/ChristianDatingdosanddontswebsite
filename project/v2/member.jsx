@@ -1,6 +1,35 @@
 /* member.jsx — authenticated experience */
 function AppShell({ user, route, onNav, children }) {
   const [menu, setMenu] = useState(false);
+  const [keyboard, setKeyboard] = useState(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    let fullHeight = window.innerHeight;
+    let frame;
+    const update = () => {
+      const input = document.activeElement?.matches('.conversation-composer textarea') ? document.activeElement : null;
+      if (!input) fullHeight = window.innerHeight;
+      const open = input && innerWidth < 960 && Math.max(fullHeight, innerHeight) - viewport.height > 120;
+      setKeyboard(open ? { height: Math.round(viewport.height), inset: Math.max(0, innerHeight - viewport.height) } : null);
+      cancelAnimationFrame(frame);
+      if (open) frame = requestAnimationFrame(() => {
+        const edge = viewport.offsetTop + viewport.height;
+        const bounds = input.getBoundingClientRect();
+        if (bounds.bottom > edge - 12) window.scrollBy(0, bounds.bottom - edge + 12);
+        else if (bounds.top < viewport.offsetTop + 64) window.scrollBy(0, bounds.top - viewport.offsetTop - 64);
+      });
+    };
+    viewport.addEventListener('resize', update);
+    document.addEventListener('focusin', update);
+    document.addEventListener('focusout', update);
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener('resize', update);
+      document.removeEventListener('focusin', update);
+      document.removeEventListener('focusout', update);
+    };
+  }, []);
   const checklist = useSharedChecklist(user.id, route === 'checklist');
   useEffect(() => {
     if (!menu) return;
@@ -12,12 +41,13 @@ function AppShell({ user, route, onNav, children }) {
   const tabs = [
     ['word', 'Daily Word', 'book-open'],
     ['table', 'The Table', 'users'],
-    ['checklist', 'Do’s & Don’ts', 'check'],
+    ['checklist', 'Do’s & Don’ts', 'list-checks'],
     ['library', 'Library', 'library'],
   ];
   const cur = route === 'dashboard' ? 'table' : route === 'journal' ? 'library' : route;
   return (
-    <div className="app-body">
+    <div className="app-body" data-keyboard={keyboard ? 'open' : undefined}
+      style={keyboard ? { '--visible-app-height': keyboard.height + 'px', '--app-keyboard-inset': keyboard.inset + 'px' } : undefined}>
       <header className="app-top">
         <div className="wrap">
           <Brand onClick={() => onNav('word')} size={38} />
@@ -78,13 +108,14 @@ function WordCard({ word, saved, onSave, onOpen, onShare, onReflect }) {
   );
 }
 
-function PromptCard({ stage, onJournal }) {
-  const s = STAGES[stage];
+function PromptCard({ user, onJournal }) {
+  const s = STAGES[user.stage];
+  const prompt = useWeeklyQuestion(user, utcDateString());
   return (
-    <section className="prompt-card" data-s={stage}>
+    <section className="prompt-card" data-s={user.stage}>
       <span className="lbl"><Icon name={s.icon} />{WEEKLY_QUESTION_TITLE} · {s.label}</span>
-      <h3>{WEEKLY_PROMPTS[stage].question}</h3>
-      <button className="btn btn-ink btn-sm" onClick={onJournal}><Icon name="pen-line" />Answer in your journal</button>
+      <h3>{prompt?.question || WEEKLY_PROMPTS[user.stage].question}</h3>
+      <button className="btn btn-ink btn-sm" onClick={() => onJournal(prompt)}><Icon name="pen-line" />Answer in your journal</button>
     </section>
   );
 }
@@ -101,24 +132,10 @@ function AppCard() {
   );
 }
 
-function filterTablePosts(posts, filter) {
-  if (filter === 'all') return posts;
-  if (filter === 'word') return posts.filter(isDailyWordPost);
-  // Stage chips: only posts authored by members in that stage.
-  return posts.filter((p) => p.stage === filter);
-}
-
-function TablePage({ user, isPro, posts, postsStatus = 'idle', saved, libraryStatus = 'ready', onSave, onShare, h, onNav }) {
-  const [filter, setFilter] = useState('all');
+function TablePage({ user, isPro, feed, filter, onFilter, saved, libraryStatus, onSave, onShare, h, onNav }) {
   const { word, loading, failed } = useDailyWord();
-  const list = filterTablePosts(posts, filter);
-  const feedLoading = postsStatus === 'loading' || postsStatus === 'idle';
   const wordSaved = word && libraryStatus !== 'loading' && saved.includes(savedWordKey(word));
-  const filterLabel = filter === 'all'
-    ? null
-    : filter === 'word'
-      ? 'Daily Word'
-      : (STAGES[filter] || {}).label;
+  const filterLabel = filter === 'word' ? 'Daily Word' : STAGES[filter]?.label;
   return (
     <main className="tbl" data-screen-label={isPro ? '04 The Table (Pro)' : '04 The Table (free member)'}>
       <div className="wrap">
@@ -131,14 +148,8 @@ function TablePage({ user, isPro, posts, postsStatus = 'idle', saved, librarySta
         </div>
         <div className="tbl-grid">
           <div className="tbl-word">{word
-            ? <WordCard
-                word={word}
-                saved={!!wordSaved}
-                onSave={() => onSave(word)}
-                onOpen={() => onNav('word')}
-                onShare={onShare}
-                onReflect={() => onNav('journal', { word })}
-              />
+            ? <WordCard word={word} saved={!!wordSaved} onSave={() => onSave(word)} onOpen={() => onNav('word')}
+                onShare={onShare} onReflect={() => onNav('journal', { word })} />
             : <DailyWordStatus loading={loading} failed={failed} />}
           </div>
           <section className="tbl-feed" aria-labelledby="tbl-h">
@@ -148,53 +159,13 @@ function TablePage({ user, isPro, posts, postsStatus = 'idle', saved, librarySta
                 <p>Lift each other up. Free members can read. Pro members can join the conversation.</p>
               </div>
             </div>
-            <Filters value={filter} onChange={setFilter} />
-            {isPro
-              ? <Composer user={user} onSubmit={h.post} />
-              : <UpgradeCard onSubscribe={h.subscribe} trialUsed={!!user.subscription_status} />}
-            <div className="feed-wrap">
-              <div className="feed" data-filter={filter}>
-                {feedLoading && posts.length === 0 && (
-                  <p className="hint" role="status">Loading The Table…</p>
-                )}
-                {list.map(p => (
-                  <div key={p.id}>
-                    <PostItem
-                      post={p}
-                      currentUserId={user.id}
-                      locked={!isPro}
-                      replyLocked={!isPro}
-                      onRequirePro={() => (h.openSeat ? h.openSeat() : h.subscribe && h.subscribe('annual'))}
-                      onReact={h.react}
-                      onReply={h.reply}
-                      onReplyReact={h.replyReact}
-                      onEditPost={h.editPost}
-                      onDeletePost={h.deletePost}
-                      onEditReply={h.editReply}
-                      onDeleteReply={h.deleteReply}
-                    />
-                  </div>
-                ))}
-                {!feedLoading && list.length === 0 && (
-                  postsStatus === 'error'
-                    ? <div className="empty"><Icon name="message-circle" /><h3>Could not load The Table.</h3><p>Try refreshing the page.</p></div>
-                    : posts.length === 0
-                      ? <div className="empty"><Icon name="message-circle" /><h3>The Table is just getting started.</h3><p>{isPro ? 'Be the first to share a prayer or a praise.' : 'Posts from members will appear here.'}</p></div>
-                      : (
-                        <div className="empty">
-                          <Icon name="message-circle" />
-                          <h3>{filterLabel ? `Nothing in ${filterLabel} yet.` : 'Nothing in this filter yet.'}</h3>
-                          <p>{filter === 'word'
-                            ? 'Comments from Daily Word will show up here.'
-                            : 'Try another filter, or check back soon.'}</p>
-                        </div>
-                      )
-                )}
-              </div>
-            </div>
+            <Filters value={filter} onChange={onFilter} />
+            {isPro ? <Composer user={user} onSubmit={h.post} /> : <UpgradeCard onSubscribe={h.subscribe} trialUsed={!!user.subscription_status} />}
+            <CommentsPanel key={filter} user={user} feed={feed} h={h} canReply={isPro}
+              empty={filterLabel ? `Nothing in ${filterLabel} yet.` : 'Posts from members will appear here.'} />
           </section>
           <aside className="tbl-extras" aria-label="This week">
-            <PromptCard stage={user.stage} onJournal={() => onNav('journal')} />
+            <PromptCard user={user} onJournal={prompt => onNav('journal', { prompt })} />
             <AppCard />
             {isPro && <div className="quiet"><b>Before you open the Table</b><p>Name one person to pray for, then pause.</p></div>}
             <p className="faith">“Not by might, nor by power, but by my Spirit.”<span>(Zechariah 4:6)</span></p>
@@ -205,84 +176,138 @@ function TablePage({ user, isPro, posts, postsStatus = 'idle', saved, librarySta
   );
 }
 
-function WordPage({
-  user,
-  isPro,
-  posts,
-  postsStatus = 'idle',
-  saved,
-  libraryStatus = 'ready',
-  onSave,
-  onShare,
-  onNav,
-  onSubscribe,
-  onComment,
-  onReact,
-  onReply,
-  onReplyReact,
-  onEditPost,
-  onDeletePost,
-  onEditReply,
-  onDeleteReply,
-}) {
-  const { word, loading, failed } = useDailyWord();
-  const [comment, setComment] = useState('');
-  const isSaved = word && libraryStatus !== 'loading' && saved.includes(savedWordKey(word));
-  const thread = word ? posts.filter(p => p.daily_word_id === word.id) : [];
-  const commentsLoading = postsStatus === 'loading' || postsStatus === 'idle';
-  const submitComment = () => {
-    const body = comment.trim();
-    if (!word || !body || !onComment) return;
-    onComment({ word, body });
-    setComment('');
+function useWeeklyQuestion(user, day) {
+  const key = [user.id, user.stage, day].join(':');
+  const [record, setRecord] = useState(null);
+
+  useEffect(() => {
+    let active = true, request = 0;
+    const load = async () => {
+      const current = ++request;
+      const prompt = await dbFetchWeeklyPrompt(user.stage).catch(() => null);
+      if (active && current === request) setRecord({
+        key, prompt: prompt?.stage === user.stage ? prompt : { id: null, question: WEEKLY_PROMPTS[user.stage].question },
+      });
+    };
+    load();
+    window.addEventListener('focus', load);
+    return () => { active = false; window.removeEventListener('focus', load); };
+  }, [key]);
+
+  return record?.key === key ? record.prompt : null;
+}
+
+function WeeklyQuestionLike({ promptId }) {
+  const [like, setLike] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const pending = useRef(false);
+  const generation = useRef(0);
+
+  const refresh = async () => {
+    if (pending.current) return;
+    const request = ++generation.current;
+    try {
+      const data = await dbWeeklyPromptLike(promptId);
+      if (request === generation.current) { setLike(data); setError(''); }
+    } catch (cause) {
+      if (request !== generation.current) return;
+      setError(['PGRST202', '42883', '404'].includes(cause.code) ? 'unavailable' : 'retry');
+    }
   };
+
+  useEffect(() => {
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { generation.current++; window.removeEventListener('focus', refresh); };
+  }, [promptId]);
+
+  const toggle = async () => {
+    if (!like || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    const request = ++generation.current;
+    const next = !like.liked;
+    try {
+      const data = await dbWeeklyPromptLike(promptId, next);
+      if (request === generation.current) setLike(data);
+    } catch {
+      if (request === generation.current) setError('write');
+    } finally {
+      pending.current = false;
+      if (request === generation.current) setBusy(false);
+    }
+  };
+
+  return <div className="weekly-like">
+    <ReactionButton kind="with_you" label={error === 'unavailable' ? 'Likes are unavailable' : 'Like this question'}
+      pressed={!!like?.liked} count={like?.count} disabled={!like || busy} onClick={toggle} />
+    {error === 'retry' && <button className="conversation-text weekly-like-retry" type="button" onClick={refresh}>Retry likes</button>}
+    {error === 'write' && <span className="weekly-like-retry" role="alert">Could not save your like. Try again.</span>}
+  </div>;
+}
+
+function QuestionOfTheWeek({ user, day, onJournal }) {
+  const prompt = useWeeklyQuestion(user, day);
+  return <section className="weekly-question" aria-labelledby="weekly-question-title">
+    <h2 className="devotional-heading" id="weekly-question-title">Question of The Week</h2>
+    <p className="weekly-stage">{STAGES[user.stage]?.label}</p>
+    <div className="weekly-card">
+      {prompt ? <>
+        <p>{prompt.question}</p>
+        <div className="weekly-actions">
+          <button type="button" className="btn btn-ink" onClick={() => onJournal(prompt)}><Icon name="notebook-pen" />Write in journal</button>
+          {prompt.id
+            ? <WeeklyQuestionLike key={prompt.id} promptId={prompt.id} />
+            : <ReactionButton kind="with_you" label="Likes are unavailable" pressed={false} disabled />}
+        </div>
+      </> : <p className="hint" role="status">Loading question…</p>}
+    </div>
+  </section>;
+}
+
+function ScriptureCard({ word }) {
+  return <section className="reader-plate" aria-label="Scripture">
+    <blockquote>{word.body}</blockquote>
+    <p>{[word.reference, word.translation].filter(Boolean).join(' · ')}</p>
+  </section>;
+}
+
+function DailyWordActionBar({ saved, ready, onSave, onShare, onJournal }) {
+  return <div className="reader-acts" role="group" aria-label="Reading actions">
+    <button type="button" aria-pressed={saved} disabled={!ready} onClick={onSave}>
+      <svg className="reading-bookmark" aria-hidden="true" viewBox="0 0 24 24" fill={saved ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M6 4h12v17l-6-4-6 4z" />
+      </svg>{saved ? 'Saved' : 'Save'}
+    </button>
+    <button type="button" onClick={onShare}><Icon name="share" />Share</button>
+    <button type="button" onClick={onJournal}><Icon name="notebook-pen" />Journal</button>
+  </div>;
+}
+
+function WordPage({ user, feed, wordState, saved, libraryStatus, onSave, onShare, onNav, h }) {
+  const { word, loading, failed } = wordState;
+  const savedReading = !!word && saved.includes(savedWordKey(word));
+  const day = utcDateString();
   return (
-    <main className="reader" data-screen-label="06 Daily Word">
-      <div className="wrap">
-        <article className="reader-col rise">
-          <div className="reader-meta"><span>{word && formatWordDate(word.date)}</span><span>Daily Word</span></div>
+    <main className="reader" data-screen-label="06 Daily Word" aria-label="Daily Word">
+      <div className="wrap reader-layout">
+        <div className="reader-col">
+          <h1 className="devotional-heading">{formatWordDate(word?.date || day)}</h1>
           {word ? <>
-            <div className="reader-plate">
-              <span className="type">{word.type}</span>
-              <blockquote>{word.body}</blockquote>
-              <p className="word-ref"><b>{word.reference}</b>{word.translation && <> · {word.translation}</>}</p>
-            </div>
-            {word.reflection && <p className="reader-refl">{word.reflection}</p>}
-            <div className="reader-acts">
-              <button className="ghost" aria-pressed={!!isSaved} onClick={() => onSave(word)}><Icon name="bookmark" />{isSaved ? 'Saved' : 'Save'}</button>
-              <button className="ghost" onClick={onShare}><Icon name="share" />Share</button>
-              <button className="ghost" onClick={() => onNav('journal', { word })}><Icon name="pen-line" />Reflect in Journal</button>
-            </div>
-            <section className="word-comments" aria-label="Discussion">
-              <h2>Discussion</h2>
-              <p className="hint">Comments also appear in The Table under Daily Word. Free members can engage here; The Table stays read-only until Pro.</p>
-              <div className="word-comment-list feed">
-                {commentsLoading && thread.length === 0 && <p className="hint" role="status">Loading comments…</p>}
-                {!commentsLoading && thread.length === 0 && <p className="hint">Be the first to leave a word of encouragement.</p>}
-                {thread.map(p => (
-                  <PostItem
-                    key={p.id}
-                    post={p}
-                    currentUserId={user.id}
-                    locked={false}
-                    replyLocked={false}
-                    onReact={onReact}
-                    onReply={onReply}
-                    onReplyReact={onReplyReact}
-                    onEditPost={onEditPost}
-                    onDeletePost={onDeletePost}
-                    onEditReply={onEditReply}
-                    onDeleteReply={onDeleteReply}
-                  />
-                ))}
-              </div>
-              <label htmlFor="dw-comment" className="sr-only">Comment on today’s Daily Word</label>
-              <textarea id="dw-comment" rows={3} value={comment} onChange={e => setComment(e.target.value)} placeholder="Share a thought on today’s Word…" />
-              <button className="btn btn-primary btn-sm" disabled={!comment.trim()} onClick={submitComment}>Post comment</button>
-            </section>
-          </> : <DailyWordStatus loading={loading} failed={failed} />}
-        </article>
-        <div className="reader-next"><PromptCard stage={user.stage} onJournal={() => onNav('journal')} /></div>
+            <ScriptureCard word={word} />
+            <DailyWordActionBar saved={savedReading} ready={libraryStatus === 'ready' || libraryStatus === 'error'}
+              onSave={() => onSave(word)} onShare={onShare} onJournal={() => onNav('journal', { word })} />
+          </> : (
+            <p className="reader-plate" role="status">
+              {loading ? 'Loading today’s reading…' : failed ? 'Could not load the Daily Word. Try again.' : 'There is no published Daily Word yet.'}
+              {failed && <button className="conversation-text" type="button" onClick={() => loadSharedDailyWord(true)}>Retry</button>}
+            </p>
+          )}
+          <QuestionOfTheWeek user={user} day={day} onJournal={prompt => onNav('journal', { prompt })} />
+        </div>
+        {word && <CommentsPanel key={word.id} user={user} daily feed={feed} h={h} canReply />}
       </div>
     </main>
   );
@@ -311,7 +336,9 @@ function JournalPage({
   const [error, setError] = useState('');
   const s = STAGES[user.stage];
   const word = journalContext?.word || null;
-  const q = editing?.q || word?.reflection || WEEKLY_PROMPTS[user.stage].question;
+  const currentPrompt = useWeeklyQuestion(user, utcDateString());
+  const prompt = journalContext?.prompt || (word ? null : currentPrompt);
+  const q = editing?.q || word?.reflection || prompt?.question || WEEKLY_PROMPTS[user.stage].question;
   const source = word ? 'daily_word' : 'weekly';
   const loading = journalStatus === 'loading' || journalStatus === 'idle';
 
@@ -339,7 +366,7 @@ function JournalPage({
       text: body,
       date: editing ? editing.date : utcDateString(),
       daily_word_id: editing ? editing.daily_word_id : word?.id || null,
-      prompt_id: editing?.prompt_id || null,
+      prompt_id: editing ? editing.prompt_id : prompt?.id || null,
       source: editing ? editing.source : source,
     };
     const res = await onSaveEntry(payload);

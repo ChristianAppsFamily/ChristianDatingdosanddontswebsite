@@ -262,79 +262,98 @@ const WEEKLY_PROMPTS = {
 
 const _emptyCounts = () => ({ praying: 0, with_you: 0, amen: 0 });
 
-/* Fetch the whole Wall and assemble it into the exact shape PostCard expects:
-   { id, name, location, time, stage, category, body, reactions, userReaction, replies[] } */
-async function dbFetchPosts(currentUserId) {
-  if (!sb) return null;
-  const { data: posts, error } = await sb
-    .from('community_posts')
-    .select('*')
-    .order('created_at', { ascending: false });
-  if (error) { console.error('[data] dbFetchPosts', error); return null; }
-  if (!posts) return [];
+const COMMUNITY_PAGE_SIZE = 16;
+const INITIAL_REPLIES = 2;
+const REPLY_PAGE_SIZE = 10;
+const REACTION_KINDS = ['with_you', 'praying', 'amen'];
+const reactionSelection = relation => [
+  ...REACTION_KINDS.map(kind => `count_${kind}:${relation}(count)`),
+  `my_reaction:${relation}(kind)`,
+].join(',');
 
-  const postIds = posts.map(p => p.id);
-  let postReactions = [];
-  let replies = [];
-  if (postIds.length) {
-    const [{ data: prx }, { data: reps }] = await Promise.all([
-      sb.from('post_reactions').select('*').in('post_id', postIds),
-      sb.from('post_replies').select('*').in('post_id', postIds).order('created_at', { ascending: true }),
-    ]);
-    postReactions = prx || [];
-    replies = reps || [];
-  }
-  const replyIds = replies.map(r => r.id);
-  let replyReactions = [];
-  if (replyIds.length) {
-    const { data: rrx } = await sb.from('reply_reactions').select('*').in('reply_id', replyIds);
-    replyReactions = rrx || [];
-  }
+function filterReactions(query, userId, parent = '') {
+  for (const kind of REACTION_KINDS) query = query.eq(`${parent}count_${kind}.kind`, kind);
+  return query.eq(`${parent}my_reaction.user_id`, userId);
+}
 
-  const postAgg = {};
-  for (const id of postIds) postAgg[id] = { reactions: _emptyCounts(), userReaction: null };
-  for (const r of postReactions) {
-    const a = postAgg[r.post_id]; if (!a) continue;
-    if (a.reactions[r.kind] != null) a.reactions[r.kind] += 1;
-    if (currentUserId && r.user_id === currentUserId) a.userReaction = r.kind;
-  }
-  const replyAgg = {};
-  for (const id of replyIds) replyAgg[id] = { reactions: _emptyCounts(), userReaction: null };
-  for (const r of replyReactions) {
-    const a = replyAgg[r.reply_id]; if (!a) continue;
-    if (a.reactions[r.kind] != null) a.reactions[r.kind] += 1;
-    if (currentUserId && r.user_id === currentUserId) a.userReaction = r.kind;
-  }
+function readCommunityItem(row) {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    name: row.name,
+    stage: row.stage,
+    time: timeAgo(row.created_at),
+    created_at: row.created_at,
+    body: row.body,
+    reactions: Object.fromEntries(REACTION_KINDS.map(kind => [kind, row[`count_${kind}`]?.[0]?.count || 0])),
+    userReaction: row.my_reaction?.[0]?.kind || null,
+  };
+}
 
-  const repliesByPost = {};
-  for (const rep of replies) {
-    (repliesByPost[rep.post_id] = repliesByPost[rep.post_id] || []).push({
-      id: rep.id,
-      user_id: rep.user_id || null,
-      name: rep.name,
-      location: rep.location,
-      stage: rep.stage,
-      time: timeAgo(rep.created_at),
-      body: rep.body,
-      reactions: replyAgg[rep.id]?.reactions || _emptyCounts(),
-      userReaction: replyAgg[rep.id]?.userReaction || null,
-    });
-  }
+function communityCursor(row) {
+  return row && { id: row.id, at: row.created_at };
+}
 
-  return posts.map(p => ({
-    id: p.id,
-    user_id: p.user_id || null,
-    name: p.name,
-    location: p.location,
-    time: timeAgo(p.created_at),
-    stage: p.stage,
-    category: p.category,
-    daily_word_id: p.daily_word_id || null,
-    body: p.body,
-    reactions: postAgg[p.id]?.reactions || _emptyCounts(),
-    userReaction: postAgg[p.id]?.userReaction || null,
-    replies: repliesByPost[p.id] || [],
-  }));
+function afterCommunityCursor(query, cursor, op) {
+  return cursor ? query.or(`created_at.${op}."${cursor.at}",and(created_at.eq."${cursor.at}",id.${op}.${cursor.id})`) : query;
+}
+
+async function dbFetchPosts(userId, { wordId, filter = 'all', cursor = null }) {
+  const replyFields = `id,user_id,name,stage,body,created_at,${reactionSelection('reply_reactions')}`;
+  let query = sb.from('community_posts').select(
+    `id,user_id,name,stage,category,daily_word_id,body,created_at,${reactionSelection('post_reactions')},replies_total:post_replies(count),reply_preview:post_replies(${replyFields})`,
+    cursor ? {} : { count: 'exact' },
+  );
+  query = filterReactions(filterReactions(query, userId), userId, 'reply_preview.');
+  if (wordId) query = query.eq('daily_word_id', wordId);
+  else if (filter === 'word') query = query.or('daily_word_id.not.is.null,category.eq.word');
+  else if (filter !== 'all') query = query.eq('stage', filter);
+  const { data, count, error } = await afterCommunityCursor(query, cursor, 'lt')
+    .order('created_at', { ascending: false }).order('id', { ascending: false })
+    .order('created_at', { referencedTable: 'reply_preview', ascending: true })
+    .order('id', { referencedTable: 'reply_preview', ascending: true })
+    .limit(INITIAL_REPLIES, { referencedTable: 'reply_preview' })
+    .limit(COMMUNITY_PAGE_SIZE + 1);
+  if (error) throw error;
+  const rows = (data || []).slice(0, COMMUNITY_PAGE_SIZE);
+  return {
+    items: rows.map(row => ({
+      ...readCommunityItem(row),
+      category: row.category,
+      daily_word_id: row.daily_word_id,
+      replyCount: row.replies_total?.[0]?.count || 0,
+      replies: (row.reply_preview || []).map(readCommunityItem),
+      replyCursor: communityCursor(row.reply_preview?.at(-1)),
+    })),
+    total: count ?? rows.length,
+    next: data?.length > COMMUNITY_PAGE_SIZE ? communityCursor(rows.at(-1)) : null,
+  };
+}
+
+async function dbFetchReplies(userId, postId, cursor) {
+  const query = filterReactions(sb.from('post_replies')
+    .select(`id,user_id,name,stage,body,created_at,${reactionSelection('reply_reactions')}`)
+    .eq('post_id', postId), userId);
+  const { data, error } = await afterCommunityCursor(query, cursor, 'gt')
+    .order('created_at', { ascending: true }).order('id', { ascending: true }).limit(REPLY_PAGE_SIZE);
+  if (error) throw error;
+  return { items: data.map(readCommunityItem), cursor: communityCursor(data.at(-1)) };
+}
+
+async function dbReportCommunityItem({ postId, replyId, userId }) {
+  const { error } = await sb.from('flagged_posts').insert(replyId
+    ? { reply_id: replyId, user_id: userId }
+    : { post_id: postId, user_id: userId });
+  return !error;
+}
+
+async function dbWeeklyPromptLike(promptId, liked) {
+  const { data, error } = liked === undefined
+    ? await sb.rpc('get_weekly_prompt_like', { p_prompt_id: promptId })
+    : await sb.rpc('set_weekly_prompt_like', { p_prompt_id: promptId, p_liked: liked });
+  if (error) throw error;
+  if (!data?.[0]) throw new Error('This question is unavailable.');
+  return { count: Number(data[0].like_count), liked: data[0].liked };
 }
 
 /* Both clients use the UTC publishing day and the same tie breakers. */
@@ -385,13 +404,14 @@ async function loadSharedDailyWord(force = false) {
   }
 }
 
-function useDailyWord() {
+function useDailyWord(enabled = true) {
   const [state, setState] = React.useState({
     word: dailyWordShare.word,
     loading: dailyWordShare.loading,
     failed: dailyWordShare.failed,
   });
   React.useEffect(() => {
+    if (!enabled) return;
     const dayLength = 86_400_000;
     let timer;
     const listener = (next) => setState(next);
@@ -412,7 +432,7 @@ function useDailyWord() {
       clearTimeout(timer);
       window.removeEventListener('focus', onFocus);
     };
-  }, []);
+  }, [enabled]);
   return state;
 }
 
@@ -456,6 +476,7 @@ async function dbCreatePost({ userId, name, location, stage, category, body, dai
     name: data.name,
     location: data.location,
     time: timeAgo(data.created_at),
+    created_at: data.created_at,
     stage: data.stage,
     category: data.category,
     daily_word_id: data.daily_word_id || null,
@@ -463,6 +484,8 @@ async function dbCreatePost({ userId, name, location, stage, category, body, dai
     reactions: _emptyCounts(),
     userReaction: null,
     replies: [],
+    replyCount: 0,
+    replyCursor: null,
   };
 }
 
@@ -758,6 +781,7 @@ async function dbCreateReply({ postId, userId, name, location, stage, body }) {
     location: data.location,
     stage: data.stage,
     time: timeAgo(data.created_at),
+    created_at: data.created_at,
     body: data.body,
     reactions: _emptyCounts(),
     userReaction: null,
@@ -794,37 +818,21 @@ async function dbDeleteReply({ userId, id }) {
   return { ok: true, id: data.id };
 }
 
-/* Toggle a post reaction. `current` = the user's existing reaction kind (or null). */
-async function dbToggleReaction({ postId, userId, kind, current }) {
-  if (!sb || !userId) return;
-  if (current === kind) {
-    const { error } = await sb.from('post_reactions').delete().match({ post_id: postId, user_id: userId });
-    if (error) console.error('[data] dbToggleReaction delete', error);
-  } else {
-    const { error } = await sb.from('post_reactions')
-      .upsert({ post_id: postId, user_id: userId, kind }, { onConflict: 'post_id,user_id' });
-    if (error) console.error('[data] dbToggleReaction upsert', error);
-  }
-}
-
-/* Toggle a reply reaction. */
-async function dbToggleReplyReaction({ replyId, userId, kind, current }) {
-  if (!sb || !userId) return;
-  if (current === kind) {
-    const { error } = await sb.from('reply_reactions').delete().match({ reply_id: replyId, user_id: userId });
-    if (error) console.error('[data] dbToggleReplyReaction delete', error);
-  } else {
-    const { error } = await sb.from('reply_reactions')
-      .upsert({ reply_id: replyId, user_id: userId, kind }, { onConflict: 'reply_id,user_id' });
-    if (error) console.error('[data] dbToggleReplyReaction upsert', error);
-  }
+/* A viewer has one historical reaction per item. Preserve the stored kinds. */
+async function dbSetCommunityReaction({ postId, replyId, userId, kind, selected }) {
+  const idColumn = replyId ? 'reply_id' : 'post_id';
+  const table = sb.from(replyId ? 'reply_reactions' : 'post_reactions');
+  const key = { [idColumn]: replyId || postId, user_id: userId };
+  const { error } = selected
+    ? await table.upsert({ ...key, kind }, { onConflict: `${idColumn},user_id` })
+    : await table.delete().match({ ...key, kind });
+  return !error;
 }
 
 Object.assign(window, {
   EXAMPLE_POSTS, DAILY_WORDS, WEEKLY_PROMPTS,
   dbFetchPosts, dbFetchDailyWord, useDailyWord, formatWordDate, savedWordKey, shareDailyWord,
   dbCreatePost, dbUpdatePost, dbDeletePost, dbCreateReply, dbUpdateReply, dbDeleteReply,
-  dbToggleReaction, dbToggleReplyReaction,
   dbFetchSavedWords, dbToggleSavedWord, dbFetchJournalEntries, dbSaveJournalEntry, dbDeleteJournalEntry,
   dbFetchWeeklyPrompt, migrateLocalSavedWords, readLocalJournalBackup, mergeJournalLists,
   utcDateString, isIsoDate, isUuid,

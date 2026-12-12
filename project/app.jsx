@@ -119,8 +119,7 @@ function App() {
   const [screen, setScreen] = useState(getInitialScreen);
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
-  const [posts, setPosts] = useState([]);
-  const [postsStatus, setPostsStatus] = useState('idle');
+  const [tableFilter, setTableFilter] = useState('all');
   const [savedWords, setSavedWords] = useState([]);
   const [deviceSaves, setDeviceSaves] = useState([]);
   const [journal, setJournal] = useState({ entries: [], drafts: [] });
@@ -218,21 +217,15 @@ function App() {
     if (user) hydrateLibrary(user);
   }, [user?.id, currentAccount]);
 
-  const reloadPosts = async (uid, { quiet = false } = {}) => {
-    if (!uid) {
-      setPosts([]);
-      setPostsStatus('idle');
-      return;
-    }
-    if (!quiet) setPostsStatus((status) => (status === 'ready' ? 'refreshing' : 'loading'));
-    const data = await dbFetchPosts(uid);
-    if (data) {
-      setPosts(data);
-      setPostsStatus('ready');
-      return;
-    }
-    setPostsStatus((status) => (status === 'ready' || status === 'refreshing' ? 'ready' : 'error'));
-  };
+  const onWordPage = screen === 'word' && !!currentAccount.id;
+  const wordState = useDailyWord(onWordPage);
+  const onTable = screen === 'dashboard' || screen === 'table';
+  const feedKind = onTable ? 'table' : onWordPage && wordState.word?.id ? 'word' : null;
+  const community = useCommunityFeed(currentAccount, feedKind, onWordPage ? wordState.word?.id : null, onTable ? tableFilter : 'all');
+  const posts = community.items;
+  const setPosts = (transform, countChange = 0) => community.update(current => ({
+    ...current, total: Math.max(0, current.total + countChange), items: transform(current.items),
+  }));
 
   useEffect(() => {
     if (!isSupabaseConfigured() || !sb) { setAuthReady(true); return; }
@@ -249,7 +242,7 @@ function App() {
           if (oauthResult && active && (accountSession.current === startingScope || accountSession.current.id === oauthResult.profile?.id)) {
             const { profile, hasStage } = oauthResult;
             if (profile) setAccount(profile);
-            await reloadPosts(profile?.id || null);
+
             const nextScreen = params.get('screen') || (hasStage ? 'word' : 'onboarding');
             const plan = currentTrialPlan(params);
             if (plan && nextScreen === 'onboarding') {
@@ -266,7 +259,6 @@ function App() {
         const profile = await loadCurrentProfile();
         if (!active || (accountSession.current !== startingScope && accountSession.current.id !== profile?.id)) return;
         if (profile) setAccount(profile);
-        await reloadPosts(profile?.id || null);
 
         const params = new URLSearchParams(window.location.search);
         const checkout = params.get('checkout');
@@ -317,17 +309,12 @@ function App() {
             const p = await loadCurrentProfile(session.user);
             if (p?.id === session.user.id && active && request === authRequest) {
               setUser(p);
-              if (evt === 'SIGNED_IN' || evt === 'USER_UPDATED' || evt === 'INITIAL_SESSION') {
-                await reloadPosts(p.id, { quiet: evt !== 'SIGNED_IN' });
-              }
             }
           } catch (error) {
             console.error('[auth] refresh profile', error);
           }
         } else {
           setUser(null);
-          setPosts([]);
-          setPostsStatus('idle');
         }
       }, 0);
     });
@@ -352,7 +339,6 @@ function App() {
   useEffect(() => {
     if (!user?.id) return undefined;
     const onFocus = () => {
-      reloadPosts(user.id, { quiet: true });
       hydrateLibrary(user, { quiet: true });
     };
     window.addEventListener('focus', onFocus);
@@ -363,11 +349,12 @@ function App() {
     let target = to;
     if (to === 'signout') {
       setAccount(null);
-      setPosts([]);
       if (isSupabaseConfigured()) signOutUser();
       target = 'landing';
     }
-    const context = target === 'journal' && opts.word ? { word: opts.word } : null;
+    const context = target === 'journal'
+      ? opts.word ? { word: opts.word } : opts.prompt ? { prompt: opts.prompt } : null
+      : null;
     setJournalContext(context);
     const next = target === 'table' ? 'dashboard' : target;
     setScreen(next);
@@ -460,7 +447,7 @@ function App() {
     const profile = await loadCurrentProfile();
     if (!profile) throw new Error('Could not load your profile. Try again.');
     setAccount(profile);
-    await reloadPosts(profile.id);
+
     if (profile.stage && currentTrialPlan()) {
       navigate('landing', { plan: currentTrialPlan(), hash: '#pricing' });
     } else {
@@ -479,7 +466,7 @@ function App() {
     if (!profile) throw new Error('Sign in again to finish onboarding.');
     const row = await updateUserRow(profile.id, { stage });
     setUser({ ...profile, stage: row.stage });
-    await reloadPosts(profile.id);
+
     const plan = currentTrialPlan();
     if (plan) navigate('landing', { plan, hash: '#pricing' });
     else navigate('word');
@@ -491,188 +478,102 @@ function App() {
     return false;
   };
 
-  const applyPostReaction = (postId, kind) => {
-    const target = posts.find(p => p.id === postId);
-    const prevReaction = target ? target.userReaction : null;
-    setPosts(prev => prev.map(p => {
-      if (p.id !== postId) return p;
-      const next = { ...p, reactions: { ...p.reactions } };
-      if (p.userReaction === kind) {
-        next.reactions[kind] = Math.max(0, p.reactions[kind] - 1);
-        next.userReaction = null;
-      } else {
-        if (p.userReaction) {
-          next.reactions[p.userReaction] = Math.max(0, p.reactions[p.userReaction] - 1);
-        }
-        next.reactions[kind] = (p.reactions[kind] || 0) + 1;
-        next.userReaction = kind;
-      }
-      return next;
-    }));
-    dbToggleReaction({ postId, userId: user.id, kind, current: prevReaction }).catch(console.error);
-  };
-
-  // The Table: reactions stay Pro-only (read-only for free).
-  const handleReact = (postId, kind) => {
-    if (!requirePro()) return;
-    applyPostReaction(postId, kind);
-  };
-
-  // Daily Word page: free may react on linked Daily Word posts.
-  const handleWordReact = (postId, kind) => {
-    const target = posts.find(p => p.id === postId);
-    if (!isPro && !isDailyWordPost(target)) {
-      requirePro();
-      return;
+  const applyReaction = async (postId, kind, replyId = null) => {
+    const scope = accountSession.current;
+    const post = posts.find(item => item.id === postId);
+    const target = replyId ? post?.replies.find(item => item.id === replyId) : post;
+    if (!scope.id || !target || !isUuid(target.id)) return;
+    const pending = scope.reactionWrites ??= new Set();
+    if (pending.has(target.id)) return;
+    pending.add(target.id);
+    const selected = target.userReaction !== kind;
+    let ok = false;
+    try {
+      ok = await dbSetCommunityReaction({ postId, replyId, userId: scope.id, kind, selected });
+    } catch (error) {
+      console.error('[community] reaction', error);
+    } finally {
+      pending.delete(target.id);
     }
-    applyPostReaction(postId, kind);
+    if (accountSession.current !== scope) return;
+    if (!ok) { setToast('Could not save your reaction. Please try again.'); return; }
+    const react = item => {
+      const reactions = { ...item.reactions };
+      if (item.userReaction) reactions[item.userReaction] = Math.max(0, reactions[item.userReaction] - 1);
+      if (selected) reactions[kind] = (reactions[kind] || 0) + 1;
+      return { ...item, reactions, userReaction: selected ? kind : null };
+    };
+    setPosts(items => items.map(item => {
+      if (item.id !== postId) return item;
+      return replyId ? { ...item, replies: item.replies.map(reply => reply.id === replyId ? react(reply) : reply) } : react(item);
+    }));
   };
 
-  const handleSubmitPost = ({ body, category, stage, dailyWordId = null }) => {
-    // Free members may only create Daily Word comments (top-level, with daily_word_id).
+  const handleSubmitPost = async ({ body, category, stage, dailyWordId = null }) => {
     const isWordComment = category === 'word' && !!dailyWordId;
-    if (!isWordComment && !requirePro()) return;
-    const tempId = 'me-' + Date.now();
-    const newPost = {
-      id: tempId,
-      user_id: user.id,
-      name: user.name || 'You',
-      location: user.city || 'here',
-      time: 'just now',
-      stage: stage || user.stage,
-      category,
-      daily_word_id: dailyWordId,
-      body,
-      reactions: { praying: 0, with_you: 0, amen: 0 },
-      userReaction: null,
-      replies: [],
-    };
-    setPosts(prev => [newPost, ...prev]);
-    dbCreatePost({
-      userId: user.id, name: user.name, location: user.city,
+    if (!isWordComment && !requirePro()) return null;
+    const scope = accountSession.current;
+    const savedPost = await dbCreatePost({
+      userId: scope.id, name: user.name, location: user.city,
       stage: stage || user.stage, category, body, dailyWordId,
-    })
-      .then(savedPost => {
-        if (savedPost && savedPost.id) {
-          setPosts(prev => prev.map(p => (p.id === tempId ? savedPost : p)));
-          setToast(isWordComment ? 'Comment shared' : 'Shared with the Table');
-        } else {
-          setPosts(prev => prev.filter(p => p.id !== tempId));
-          setToast(savedPost?.error?.message || 'Could not share that. Please try again.');
-        }
-      })
-      .catch(err => {
-        console.error(err);
-        setPosts(prev => prev.filter(p => p.id !== tempId));
-        setToast('Could not share that. Please try again.');
-      });
-  };
-
-  const handleWordComment = ({ word, body }) => {
-    handleSubmitPost({
-      body,
-      category: 'word',
-      stage: user.stage,
-      dailyWordId: word.id,
     });
+    if (accountSession.current !== scope) return null;
+    if (!savedPost?.id) {
+      if (!isWordComment) setToast(savedPost?.error?.message || 'Could not share that. Please try again.');
+      return null;
+    }
+    const belongs = isWordComment || tableFilter === 'all' || tableFilter === savedPost.stage || (tableFilter === 'word' && isDailyWordPost(savedPost));
+    if (belongs) community.update(current => current.items.some(post => post.id === savedPost.id) ? current : {
+      ...current, total: current.total + 1, items: [savedPost, ...current.items],
+    });
+    return savedPost;
   };
 
-  const sendReply = (postId, body) => {
-    const tempId = 'r-' + Date.now();
-    const newReply = {
-      id: tempId,
-      user_id: user.id,
-      name: user.name || 'You',
-      location: user.city || 'here',
-      stage: user.stage || 'seeking',
-      time: 'just now',
-      body,
-      reactions: { praying: 0, with_you: 0, amen: 0 },
-      userReaction: null,
-    };
-    const dropTemp = () => setPosts(prev => prev.map(p =>
-      p.id === postId ? { ...p, replies: (p.replies || []).filter(r => r.id !== tempId) } : p
-    ));
-    setPosts(prev => prev.map(p =>
-      p.id === postId ? { ...p, replies: [...(p.replies || []), newReply] } : p
-    ));
-    dbCreateReply({
-      postId, userId: user.id, name: user.name, location: user.city,
+  const handleWordComment = body => {
+    if (!wordState.word?.id) return null;
+    return handleSubmitPost({ body, category: 'word', dailyWordId: wordState.word.id });
+  };
+
+  const sendReply = async (postId, body) => {
+    const scope = accountSession.current;
+    const reply = await dbCreateReply({
+      postId, userId: scope.id, name: user.name, location: user.city,
       stage: user.stage, body,
-    })
-      .then(savedReply => {
-        if (savedReply) {
-          setPosts(prev => prev.map(p =>
-            p.id === postId
-              ? { ...p, replies: (p.replies || []).map(r => (r.id === tempId ? savedReply : r)) }
-              : p
-          ));
-        } else {
-          dropTemp();
-          setToast('Could not send that reply. Please try again.');
-        }
-      })
-      .catch(err => {
-        console.error(err);
-        dropTemp();
-        setToast('Could not send that reply. Please try again.');
-      });
-  };
-
-  // The Table: replies are Pro-only.
-  const handleReply = (postId, body) => {
-    if (!requirePro()) return;
-    sendReply(postId, body);
-  };
-
-  // Daily Word page: free may reply on linked Daily Word posts.
-  const handleWordReply = (postId, body) => {
-    const parent = posts.find((p) => p.id === postId);
-    if (!isPro && !isDailyWordPost(parent)) {
-      requirePro();
-      return;
-    }
-    sendReply(postId, body);
-  };
-
-  const applyReplyReaction = (postId, replyId, kind) => {
-    const targetPost = posts.find(p => p.id === postId);
-    const targetReply = targetPost && (targetPost.replies || []).find(r => r.id === replyId);
-    const prevReaction = targetReply ? targetReply.userReaction : null;
-    setPosts(prev => prev.map(p => {
-      if (p.id !== postId) return p;
-      const replies = (p.replies || []).map(r => {
-        if (r.id !== replyId) return r;
-        const next = { ...r, reactions: { ...r.reactions } };
-        if (r.userReaction === kind) {
-          next.reactions[kind] = Math.max(0, r.reactions[kind] - 1);
-          next.userReaction = null;
-        } else {
-          if (r.userReaction) {
-            next.reactions[r.userReaction] = Math.max(0, r.reactions[r.userReaction] - 1);
-          }
-          next.reactions[kind] = (r.reactions[kind] || 0) + 1;
-          next.userReaction = kind;
-        }
-        return next;
-      });
-      return { ...p, replies };
+    });
+    if (!reply || accountSession.current !== scope) return null;
+    setPosts(items => items.map(post => {
+      if (post.id !== postId || post.replies.some(row => row.id === reply.id)) return post;
+      return { ...post, replies: [...post.replies, reply], replyCount: post.replyCount + 1, latestReply: reply.id };
     }));
-    dbToggleReplyReaction({ replyId, userId: user.id, kind, current: prevReaction }).catch(console.error);
+    return reply;
   };
 
-  const handleReplyReact = (postId, replyId, kind) => {
-    if (!requirePro()) return;
-    applyReplyReaction(postId, replyId, kind);
-  };
+  const canEngage = postId => feedKind === 'word' && posts.some(post => post.id === postId && post.daily_word_id === wordState.word?.id)
+    || requirePro();
 
-  const handleWordReplyReact = (postId, replyId, kind) => {
-    const parent = posts.find(p => p.id === postId);
-    if (!isPro && !isDailyWordPost(parent)) {
-      requirePro();
-      return;
+  const moreReplies = async (post) => {
+    try {
+      const page = await dbFetchReplies(currentAccount.id, post.id, post.replyCursor);
+      if (accountSession.current !== currentAccount) return false;
+      setPosts(items => items.map(item => {
+        if (item.id !== post.id) return item;
+        const replies = [...new Map([...item.replies, ...page.items].map(reply => [reply.id, reply])).values()]
+          .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+        return { ...item, replies, replyCursor: page.cursor || item.replyCursor };
+      }));
+      return true;
+    } catch (error) {
+      console.error('[community] replies', error);
+      return false;
     }
-    applyReplyReaction(postId, replyId, kind);
+  };
+
+  const report = async (postId, replyId) => {
+    const scope = accountSession.current;
+    let ok = false;
+    try { ok = await dbReportCommunityItem({ postId, replyId, userId: scope.id }); }
+    catch (error) { console.error('[community] report', error); }
+    if (accountSession.current === scope) setToast(ok ? 'Report submitted' : 'Could not send your report. Try again.');
   };
 
   const handleEditPost = async (postId, body) => {
@@ -694,7 +595,7 @@ function App() {
       setToast(res.error?.message || 'Could not delete that post.');
       return false;
     }
-    setPosts(prev => prev.filter(p => p.id !== postId));
+    setPosts(prev => prev.filter(p => p.id !== postId), -1);
     setToast('Post removed');
     return true;
   };
@@ -726,7 +627,7 @@ function App() {
     }
     setPosts(prev => prev.map(p => {
       if (p.id !== postId) return p;
-      return { ...p, replies: (p.replies || []).filter(r => r.id !== replyId) };
+      return { ...p, replies: p.replies.filter(r => r.id !== replyId), replyCount: Math.max(0, p.replyCount - 1) };
     }));
     setToast('Reply removed');
     return true;
@@ -887,9 +788,11 @@ function App() {
   const memberHandlers = {
     subscribe: handleSubscribe,
     openSeat: () => setSeatOpen(true),
-    react: handleReact,
-    replyReact: handleReplyReact,
-    reply: handleReply,
+    react: (postId, kind) => canEngage(postId) && applyReaction(postId, kind),
+    replyReact: (postId, replyId, kind) => canEngage(postId) && applyReaction(postId, kind, replyId),
+    reply: (postId, body) => canEngage(postId) ? sendReply(postId, body) : null,
+    moreReplies,
+    report,
     post: handleSubmitPost,
     editPost: handleEditPost,
     deletePost: handleDeletePost,
@@ -930,40 +833,15 @@ function App() {
     view = (
       <AppShell key={activeUser.id} user={activeUser} route={route} onNav={navigate}>
         {route === 'table' && (
-          <TablePage
-            user={activeUser}
-            isPro={isPro}
-            posts={posts}
-            postsStatus={postsStatus}
-            saved={libraryReady ? saved : []}
-            libraryStatus={libraryStatus}
-            onSave={onSaveWord}
-            onShare={onShareWord}
-            h={memberHandlers}
-            onNav={navigate}
-          />
+          <TablePage user={activeUser} isPro={isPro} feed={community} filter={tableFilter} onFilter={setTableFilter}
+            saved={libraryReady ? saved : []} libraryStatus={libraryStatus}
+            onSave={onSaveWord} onShare={onShareWord} h={memberHandlers} onNav={navigate} />
         )}
         {route === 'word' && (
-          <WordPage
-            user={activeUser}
-            isPro={isPro}
-            posts={posts}
-            postsStatus={postsStatus}
-            saved={libraryReady ? saved : []}
-            libraryStatus={libraryStatus}
-            onSave={onSaveWord}
-            onShare={onShareWord}
-            onNav={navigate}
-            onSubscribe={handleSubscribe}
-            onComment={handleWordComment}
-            onReact={handleWordReact}
-            onReply={handleWordReply}
-            onReplyReact={handleWordReplyReact}
-            onEditPost={handleEditPost}
-            onDeletePost={handleDeletePost}
-            onEditReply={handleEditReply}
-            onDeleteReply={handleDeleteReply}
-          />
+          <WordPage user={activeUser} feed={community} wordState={wordState}
+            saved={libraryReady ? saved : []} libraryStatus={libraryStatus}
+            onSave={onSaveWord} onShare={onShareWord} onNav={navigate}
+            h={{ ...memberHandlers, comment: wordState.word?.id ? handleWordComment : null }} />
         )}
         {(route === 'journal' || route === 'library') && (
           <LibraryPage
@@ -975,7 +853,7 @@ function App() {
           >
             {route === 'journal' && (
               <JournalPage
-                key={journalContext?.word?.id || 'weekly'}
+                key={journalContext?.word?.id || journalContext?.prompt?.id || 'weekly'}
                 user={activeUser}
                 entries={libraryReady ? journal.entries : []}
                 drafts={libraryReady ? journal.drafts : []}

@@ -14,11 +14,6 @@ const KINDS = {
   word:   { label: 'Daily Word', icon: 'book-open' },
   wisdom: { label: 'Wisdom', icon: 'lightbulb' },
 };
-const REACTIONS = [
-  { id: 'praying',  label: 'Praying',  icon: 'hand-heart' },
-  { id: 'with_you', label: 'With You', icon: 'heart' },
-  { id: 'amen',     label: 'Amen',     icon: 'check' },
-];
 const APP_STORE_URL = (typeof CONFIG !== 'undefined' && CONFIG.APP_STORE_URL)
   ? CONFIG.APP_STORE_URL
   : 'https://apps.apple.com/us/app/christian-dating-dos-and-donts/id911295588';
@@ -68,285 +63,51 @@ function isDailyWordPost(post) {
   return !!(post && (post.daily_word_id || post.category === 'word'));
 }
 
-/* disabled: preview/teaser, nothing happens. locked: free member, tapping prompts the trial. */
-function ReactionRow({ item, small, locked, disabled, onReact }) {
-  return REACTIONS.map(r => (
-    <button key={r.id} className={'react' + (small ? ' react-sm' : '') + (locked ? ' is-locked' : '')} aria-pressed={item.userReaction === r.id}
-      disabled={disabled} aria-label={`${r.label}, ${item.reactions[r.id]}`}
-      onClick={e => { e.stopPropagation(); !disabled && onReact && onReact(r.id); }}>
-      <Icon name={r.icon} /><b>{item.reactions[r.id]}</b><span className="lbl">{r.label}</span>
-    </button>
-  ));
-}
-
-function OwnerActions({ onEdit, onDelete }) {
-  return (
-    <div className="owner-actions">
-      <button type="button" className="owner-btn" onClick={e => { e.stopPropagation(); onEdit(); }}>Edit</button>
-      <button type="button" className="owner-btn" onClick={e => { e.stopPropagation(); onDelete(); }}>Delete</button>
-    </div>
-  );
-}
-
-function PostItem({
-  post,
-  currentUserId = null,
-  onReact,
-  onReply,
-  onReplyReact,
-  onEditPost,
-  onDeletePost,
-  onEditReply,
-  onDeleteReply,
-  onRequirePro,
-  locked = false,
-  replyLocked = locked,
-  teaser = false,
-  hideActions = false,
-}) {
-  const [open, setOpen] = useState(false);
-  const [focusReply, setFocusReply] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(post.body || '');
-  const [saving, setSaving] = useState(false);
-  const replies = post.replies || [];
-  const interactive = !teaser;
-  const kind = KINDS[post.category];
-  const isOwner = !!(currentUserId && post.user_id && currentUserId === post.user_id);
-  const toggle = () => interactive && setOpen(v => !v);
-  const beginReply = (e) => {
-    e.stopPropagation();
-    if (!interactive) return;
-    if (replyLocked) {
-      if (onRequirePro) onRequirePro();
-      else window.dispatchEvent(new CustomEvent('cddd:subscribe', { detail: { plan: 'annual' } }));
-      return;
-    }
-    setOpen(true);
-    setFocusReply(true);
-  };
-  const saveEdit = async () => {
-    const body = draft.trim();
-    if (!body || !onEditPost || saving) return;
-    setSaving(true);
-    const ok = await onEditPost(post.id, body);
-    setSaving(false);
-    if (ok) setEditing(false);
-  };
-  const remove = async () => {
-    if (!onDeletePost || saving) return;
-    if (!window.confirm('Delete this post?')) return;
-    setSaving(true);
-    await onDeletePost(post.id);
-    setSaving(false);
-  };
-  return (
-    <article className={'post' + (interactive && !open ? ' clickable' : '')} data-open={open}
-      onClick={() => interactive && !open && setOpen(true)}>
-      <header className="post-head" onClick={e => { if (open) { e.stopPropagation(); setOpen(false); } }} style={{ cursor: open ? 'pointer' : undefined }}>
-        <div className="post-who"><b>{post.name}</b>{(STAGES[post.stage] || {}).label ? ` · ${(STAGES[post.stage] || {}).label}` : ''}</div>
-        <div className="post-meta">
-          {kind && <span className="post-kind"><Icon name={kind.icon} />{kind.label}</span>}
-          <span className="post-time">{post.time}</span>
-        </div>
-        {interactive && (
-          <button className="post-toggle" aria-expanded={open} aria-label={open ? 'Collapse replies' : 'Expand replies'}
-            onClick={e => { e.stopPropagation(); toggle(); }}><Icon name="chevron-down" /></button>
-        )}
-      </header>
-      {editing ? (
-        <div className="post-edit" onClick={e => e.stopPropagation()}>
-          <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={3} aria-label="Edit post" />
-          <div className="sheet-actions">
-            <button type="button" className="btn btn-line btn-sm" disabled={saving} onClick={() => { setEditing(false); setDraft(post.body || ''); }}>Cancel</button>
-            <button type="button" className="btn btn-primary btn-sm" disabled={!draft.trim() || saving} onClick={saveEdit}>
-              {saving ? 'Saving…' : 'Save'}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <p className="post-body">{post.body}</p>
-      )}
-      {!hideActions && (
-        <div className="actions">
-          <ReactionRow item={post} locked={locked} disabled={teaser} onReact={k => onReact && onReact(post.id, k)} />
-          <button type="button" className="reply-action" disabled={teaser} onClick={beginReply}>
-            <Icon name="message-circle" />Reply
-          </button>
-          <button className="replies-btn" aria-expanded={open} disabled={teaser} onClick={e => { e.stopPropagation(); toggle(); }}>
-            {replies.length} {replies.length === 1 ? 'reply' : 'replies'}
-          </button>
-          {isOwner && !teaser && !editing && (
-            <OwnerActions
-              onEdit={() => { setDraft(post.body || ''); setEditing(true); }}
-              onDelete={remove}
-            />
-          )}
-        </div>
-      )}
-      {open && (
-        <Replies
-          post={post}
-          currentUserId={currentUserId}
-          locked={locked}
-          replyLocked={replyLocked}
-          focusInput={focusReply}
-          onFocusHandled={() => setFocusReply(false)}
-          onRequirePro={onRequirePro}
-          onReply={onReply}
-          onReplyReact={onReplyReact}
-          onEditReply={onEditReply}
-          onDeleteReply={onDeleteReply}
-        />
-      )}
-    </article>
-  );
-}
-
-function Replies({
-  post,
-  currentUserId = null,
-  locked,
-  replyLocked = locked,
-  focusInput = false,
-  onFocusHandled,
-  onRequirePro,
-  onReply,
-  onReplyReact,
-  onEditReply,
-  onDeleteReply,
-}) {
-  const [all, setAll] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  const [draft, setDraft] = useState('');
-  const [saving, setSaving] = useState(false);
-  const list = post.replies || [];
-  const shown = all ? list : list.slice(0, 3);
-  const hidden = list.length - 3;
-  const saveReply = async (replyId) => {
-    const body = draft.trim();
-    if (!body || !onEditReply || saving) return;
-    setSaving(true);
-    const ok = await onEditReply(post.id, replyId, body);
-    setSaving(false);
-    if (ok) setEditingId(null);
-  };
-  const removeReply = async (replyId) => {
-    if (!onDeleteReply || saving) return;
-    if (!window.confirm('Delete this reply?')) return;
-    setSaving(true);
-    await onDeleteReply(post.id, replyId);
-    setSaving(false);
-  };
-  return (
-    <div className="replies" onClick={e => e.stopPropagation()}>
-      {list.length === 0 && <p className="reply-empty">No replies yet. Be the first to encourage {post.name.split(' ')[0]}.</p>}
-      {shown.map(r => {
-        const isOwner = !!(currentUserId && r.user_id && currentUserId === r.user_id);
-        return (
-          <div className="reply" key={r.id}>
-            <div className="post-head">
-              <div className="post-who" style={{ flex: '0 1 auto' }}><b>{r.name}</b>{(STAGES[r.stage] || {}).label ? ` · ${(STAGES[r.stage] || {}).label}` : ''}</div>
-              <span className="post-time" style={{ marginLeft: 'auto' }}>{r.time}</span>
-            </div>
-            {editingId === r.id ? (
-              <div className="post-edit">
-                <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={2} aria-label="Edit reply" />
-                <div className="sheet-actions">
-                  <button type="button" className="btn btn-line btn-sm" disabled={saving} onClick={() => setEditingId(null)}>Cancel</button>
-                  <button type="button" className="btn btn-primary btn-sm" disabled={!draft.trim() || saving} onClick={() => saveReply(r.id)}>
-                    {saving ? 'Saving…' : 'Save'}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <p className="post-body">{r.body}</p>
-            )}
-            <div className="actions">
-              <ReactionRow item={r} small locked={locked} onReact={k => onReplyReact && onReplyReact(post.id, r.id, k)} />
-              {isOwner && editingId !== r.id && (
-                <OwnerActions
-                  onEdit={() => { setEditingId(r.id); setDraft(r.body || ''); }}
-                  onDelete={() => removeReply(r.id)}
-                />
-              )}
-            </div>
-          </div>
-        );
-      })}
-      {!all && hidden > 0 && <button className="more-link" onClick={() => setAll(true)}>See {hidden} more {hidden === 1 ? 'reply' : 'replies'}</button>}
-      <ReplyBox
-        locked={replyLocked}
-        focusInput={focusInput}
-        onFocusHandled={onFocusHandled}
-        onRequirePro={onRequirePro}
-        onSubmit={t => onReply && onReply(post.id, t)}
-      />
-    </div>
-  );
-}
-
-function ReplyBox({ locked, onSubmit, focusInput = false, onFocusHandled, onRequirePro }) {
-  const [text, setText] = useState('');
-  const inputRef = useRef(null);
-  const MAX = 280;
-  useEffect(() => {
-    if (!focusInput || locked) return;
-    inputRef.current?.focus();
-    onFocusHandled?.();
-  }, [focusInput, locked, onFocusHandled]);
-  if (locked) return (
-    <div className="reply-locked">
-      <span>The Table is read-only for free members. Reply on Daily Word, or start a free trial.</span>
-      <a href="#" onClick={e => {
-        e.preventDefault();
-        if (onRequirePro) onRequirePro();
-        else window.dispatchEvent(new CustomEvent('cddd:subscribe', { detail: { plan: 'annual' } }));
-      }}>Start free trial →</a>
-    </div>
-  );
-  const submit = () => { const t = text.trim(); if (!t) return; onSubmit(t.slice(0, MAX)); setText(''); };
-  const left = MAX - text.length;
-  return (
-    <div className="reply-box">
-      <input
-        ref={inputRef}
-        value={text}
-        maxLength={MAX}
-        placeholder="Share encouragement..."
-        aria-label="Write a reply"
-        onChange={e => setText(e.target.value.replace(/@/g, ''))}
-        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
-      />
-      {text && <span className={'reply-count' + (left <= 40 ? ' warn' : '')} aria-live="polite">{left}</span>}
-      <button className="btn btn-primary btn-sm" disabled={!text.trim()} onClick={submit}>Post</button>
-    </div>
-  );
-}
-
 function Composer({ user, onSubmit }) {
   const [text, setText] = useState('');
   const [kind, setKind] = useState('prayer');
   const [open, setOpen] = useState(false);
-  const initials = (user.name || 'Y')[0];
-  const submit = () => { const t = text.trim(); if (!t) return; onSubmit({ body: t, category: kind, stage: user.stage }); setText(''); setOpen(false); };
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const pending = useRef(false);
+  const submit = async () => {
+    const body = text.trim();
+    if (!body || pending.current) return;
+    pending.current = true;
+    setSaving(true);
+    setFailed(false);
+    try {
+      if (await onSubmit({ body, category: kind, stage: user.stage })) {
+        setText('');
+        setOpen(false);
+      } else {
+        setFailed(true);
+      }
+    } catch {
+      setFailed(true);
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
+  };
   return (
     <div className="composer">
-      <span className="avatar" aria-hidden="true">{initials}</span>
+      <UserAvatar name={user.name} />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <textarea rows={open ? 3 : 1} value={text} onChange={e => setText(e.target.value)} onFocus={() => setOpen(true)}
+        <textarea rows={open ? 3 : 1} value={text} readOnly={saving} onChange={e => setText(e.target.value)} onFocus={() => setOpen(true)}
           placeholder="Share an encouragement, a prayer, a praise…" aria-label="Share with the Table" />
         {open && (
           <div className="composer-row rise">
             <div className="seg" role="group" aria-label="Post type">
-              {['prayer', 'praise', 'wisdom'].map(k => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{KINDS[k].label}</button>)}
+              {['prayer', 'praise', 'wisdom'].map(k => <button key={k} aria-pressed={kind === k} disabled={saving} onClick={() => setKind(k)}>{KINDS[k].label}</button>)}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn btn-text btn-sm" onClick={() => { setText(''); setOpen(false); }}>Cancel</button>
-              <button className="btn btn-primary btn-sm" disabled={!text.trim()} onClick={submit}>Share</button>
+              <button className="btn btn-text btn-sm" disabled={saving} onClick={() => { setText(''); setOpen(false); setFailed(false); }}>Cancel</button>
+              <button className="btn btn-primary btn-sm" disabled={saving || !text.trim()} onClick={submit}>Share</button>
             </div>
           </div>
         )}
+        {failed && <p className="conversation-error" role="alert">Could not share. Your draft is still here. Try again.</p>}
       </div>
     </div>
   );
@@ -410,4 +171,4 @@ function greeting(d = new Date()) {
 }
 const todayStr = (d = new Date()) => d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
-Object.assign(window, { STAGES, STAGE_ORDER, KINDS, REACTIONS, APP_STORE_URL, Icon, Mono, Brand, StageBadge, Filters, ReactionRow, PostItem, Replies, ReplyBox, Composer, UpgradeCard, SeatInvite, Toast, greeting, todayStr, isDailyWordPost });
+Object.assign(window, { STAGES, STAGE_ORDER, KINDS, APP_STORE_URL, Icon, Mono, Brand, StageBadge, Filters, Composer, UpgradeCard, SeatInvite, Toast, greeting, todayStr, isDailyWordPost });

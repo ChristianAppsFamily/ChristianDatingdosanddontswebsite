@@ -81,3 +81,9 @@ Website rule: free engagement (reply/react) is offered on the **Daily Word page*
 - Pro: Table post / reply / react / update OK.
 - Free: Journal + saved words OK; checklist still loads.
 - REST: `community_posts?select=id,daily_word_id` no `42703`; `saved_words` / `reflections` no `PGRST205`.
+
+## Weekly question likes (0008)
+
+After confirming 0005 is present, apply [0008](0008_weekly_question_likes.sql) only with production approval. This adds one private like row per member and published question, plus authenticated RPCs that return the total and the current member's state. It does not modify community reactions or Journal entries.
+
+Test with two signed-in accounts. Like from both, reload, and unlike from one. Each account should see the shared count and its own selected state. Change to a stage with a different prompt and verify that prompt has its own count.
